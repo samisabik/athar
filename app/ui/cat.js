@@ -58,7 +58,7 @@ const CAT_TIPS = {
   ],
   map: [
     'The map is a landscape. Peaks are where many sounds that sound alike gather.',
-    'Move over the land to see the sounds there. Zoom in and they all appear.',
+    'Every dot is a sound. Point at one and its name shows in the bar at the bottom.',
     'Click a name on the map to light up that kind of sound and dim the rest. Click it again to clear.',
     'Rest the pointer on a dot to hear it. Sweep slowly to audition a whole neighbourhood.',
     'Scroll to zoom in on a crowd of dots. Drag to move around.',

@@ -6,7 +6,9 @@ import { fitCanvas, palette, monoFont } from './canvas.js';
 import { togglePreview, stopPreview } from './preview.js';
 import { openPath } from './editing.js';
 
-const DOT = 4.5, HIT = 12, DWELL_MS = 140;
+const DOT = 1.4, DOT_NEAR = 2.2, HIT = 12, DWELL_MS = 140;
+// How strongly the landscape is tinted under the dots.
+const LAND = 0.55;
 
 /** A sound on the map, at x and y between 0 and 1.
     @typedef {{ path: string, name: string, x: number, y: number, category: string | null, family: string | null, duration: number, sr: number }} Point */
@@ -90,18 +92,30 @@ export class SoundMap {
     // drawn in flat bands, paper at sea level rising to the accent colour on the peaks.
     g.imageSmoothingEnabled = false;
     g.drawImage(this.terrain(at, W, H, col('--wave-bg'), col('--accent')), 0, 0, W, H);
-    // Sounds show near the pointer, for the kind in focus, and everywhere once zoomed in.
-    const near = this.pointer, everywhere = this.zoom >= 2.5;
+    // Every sound is a small dot, so the map reads as a texture; the dots grow once zoomed in.
+    // A name tag lights up its whole kind and dims the rest.
+    const r = this.zoom >= 3 ? DOT_NEAR : DOT;
+    g.fillStyle = focus ? col('--muted') : col('--ink');
+    g.beginPath();
     this.points.forEach((p, i) => {
-      const [x, y] = at[i], close = near && (x - near[0]) ** 2 + (y - near[1]) ** 2 < 90 * 90, inFocus = focus && (focus === `c:${p.category}` || focus === `g:${p.family}`);
-      if (!close && !inFocus && !everywhere) return;
-      g.beginPath(); g.arc(x, y, inFocus ? DOT : DOT - 1, 0, Math.PI * 2);
-      g.fillStyle = inFocus ? col('--ink') : col('--raised'); g.fill();
-      g.strokeStyle = col('--ink'); g.lineWidth = 1.2; g.stroke();
+      if (focus && (focus === `c:${p.category}` || focus === `g:${p.family}`)) return;
+      const [x, y] = at[i];
+      if (x < -4 || y < -4 || x > W + 4 || y > H + 4) return;
+      g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2);
     });
+    g.fill();
+    if (focus) {
+      g.fillStyle = col('--ink'); g.beginPath();
+      this.points.forEach((p, i) => {
+        if (focus !== `c:${p.category}` && focus !== `g:${p.family}`) return;
+        const [x, y] = at[i];
+        g.moveTo(x + r + 1, y); g.arc(x, y, r + 1, 0, Math.PI * 2);
+      });
+      g.fill();
+    }
     // Names for the groups of sounds on screen. Far out they are broad families; closer in, the
-    // kinds within them; closer still, the word their file names share, on its own. Bigger groups are named
-    // first, and a name that would cover another is left out.
+    // kinds within them. Bigger groups are named first, and a name that would cover another is
+    // left out. A name is plain text on the map, and a filled tag while its kind is lit.
     g.font = monoFont(13);
     /** @type {{ x: number, y: number, w: number, h: number }[]} */
     const placed = []; this.labels = [];
@@ -110,21 +124,20 @@ export class SoundMap {
       if (x + w < 0 || x > W || y + h < 0 || y > H) continue;
       if (placed.some(b => x < b.x + b.w + 6 && x + w + 6 > b.x && y < b.y + b.h + 6 && y + h + 6 > b.y)) continue;
       placed.push({ x, y, w, h }); this.labels.push({ x, y, w, h, name: l.key });
-      const on = focus === l.key;
-      g.fillStyle = on ? col('--ink') : col('--raised'); g.fillRect(x, y, w, h);
-      g.strokeStyle = col('--ink'); g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
-      g.fillStyle = on ? col('--raised') : col('--ink'); g.fillText(l.text, x + 7, y + 14);
+      if (focus === l.key) {
+        g.fillStyle = col('--ink'); g.fillRect(x, y, w, h);
+        g.fillStyle = col('--raised'); g.fillText(l.text, x + 7, y + 14);
+      } else {
+        g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = col('--wave-bg'); g.strokeText(l.text, x + 7, y + 14);
+        g.fillStyle = col('--ink'); g.fillText(l.text, x + 7, y + 14);
+      }
     }
-    for (const [p, r] of /** @type {[Point | null, number][]} */ ([[this.picked, DOT + 3], [this.hover, DOT + 2]])) {
+    for (const [p, pr] of /** @type {[Point | null, number][]} */ ([[this.picked, 6], [this.hover, 5]])) {
       if (!p) continue;
       const [x, y] = this.place(p, W, H);
-      g.fillStyle = col('--accent'); g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
-    }
-    if (this.hover) {
-      const [x, y] = this.place(this.hover, W, H), text = [this.hover.name, this.hover.category, fmtTime(this.hover.duration)].filter(Boolean).join('   ');
-      const tw = g.measureText(text).width + 16, bx = Math.min(W - tw - 4, Math.max(4, x + 12)), by = Math.max(4, y - 32);
-      g.fillStyle = col('--ink'); g.fillRect(bx, by, tw, 24);
-      g.fillStyle = col('--raised'); g.fillText(text, bx + 8, by + 16);
+      g.beginPath(); g.arc(x, y, pr, 0, Math.PI * 2);
+      g.fillStyle = col('--accent'); g.fill();
+      g.strokeStyle = col('--wave-bg'); g.lineWidth = 1.5; g.stroke();
     }
   }
 
@@ -160,7 +173,7 @@ export class SoundMap {
     let top = 0; for (let i = 0; i < f.length; i++) if (f[i] > top) top = f[i];
     const rgb = (/** @type {string} */ hex) => { hex = hex.trim(); if (hex.length === 4) hex = '#' + [...hex.slice(1)].map(c => c + c).join(''); return [1, 3, 5].map(n => parseInt(hex.slice(n, n + 2), 16)); };
     const a = rgb(paper), b = rgb(accent), LEVELS = 7, shades = /** @type {number[][]} */ ([]);
-    for (let l = 0; l <= LEVELS; l++) { const t = l / LEVELS, m = l ? t * t * 0.9 + 0.06 : 0; shades.push([a[0] + (b[0] - a[0]) * m, a[1] + (b[1] - a[1]) * m, a[2] + (b[2] - a[2]) * m]); }
+    for (let l = 0; l <= LEVELS; l++) { const t = l / LEVELS, m = l ? (t * t * 0.9 + 0.06) * LAND : 0; shades.push([a[0] + (b[0] - a[0]) * m, a[1] + (b[1] - a[1]) * m, a[2] + (b[2] - a[2]) * m]); }
     const pw = Math.round(W * scale), ph = Math.round(H * scale);
     const canvas = this.land?.canvas || document.createElement('canvas'); canvas.width = pw; canvas.height = ph;
     const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d')), img = ctx.createImageData(pw, ph), d = new Uint32Array(img.data.buffer);
@@ -239,8 +252,8 @@ export class SoundMap {
       this.pointer = [e.offsetX, e.offsetY];
       const over = this.labelAt(e.offsetX, e.offsetY), p = over ? null : this.nearest(e.offsetX, e.offsetY);
       cv.style.cursor = over || p ? 'pointer' : '';
-      if (p === this.hover && over === this.hoverCat) return void this.draw();
-      this.hover = p; this.hoverCat = over; this.draw();
+      if (p === this.hover && over === this.hoverCat) return;
+      this.hover = p; this.hoverCat = over; this.tell(); this.draw();
       clearTimeout(dwell);
       // A sound started by resting on its dot stops as soon as the pointer leaves that dot.
       if (this.hoverPlaying && this.hoverPlaying !== p) { this.hoverPlaying = null; stopPreview(); }
@@ -260,8 +273,14 @@ export class SoundMap {
       else this.lockCat = null;
       this.draw();
     });
-    cv.addEventListener('pointerleave', () => { clearTimeout(dwell); if (this.hoverPlaying) { this.hoverPlaying = null; stopPreview(); } this.pointer = null; this.hover = null; this.hoverCat = null; this.draw(); });
+    cv.addEventListener('pointerleave', () => { clearTimeout(dwell); if (this.hoverPlaying) { this.hoverPlaying = null; stopPreview(); } this.pointer = null; this.hover = null; this.hoverCat = null; this.tell(); this.draw(); });
     cv.addEventListener('wheel', (e) => { e.preventDefault(); this.zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.offsetX, e.offsetY); }, { passive: false });
+  }
+
+  // The sound under the pointer is named in the bottom bar, so nothing covers the map.
+  tell() {
+    const p = this.hover;
+    busy(p ? [p.name, p.category, fmtTime(p.duration)].filter(Boolean).join('   ') : '');
   }
 
   paintInfo() {
