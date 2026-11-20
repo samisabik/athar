@@ -6,6 +6,8 @@ import { previewButton } from './preview.js';
 import { miniWave } from './search.js';
 
 const LIMIT = 200;
+// The outline column is about half as wide as the Library's, so it draws half the bars.
+const ARB_BARS = 24;
 
 /** @typedef {import('./search.js').Item} Item */
 /** @typedef {import('./search.js').Project} Project */
@@ -62,7 +64,7 @@ export class ArrBrowser {
         ondragstart: (/** @type {DragEvent} */ e) => { this.dragging = it; e.dataTransfer?.setData('text/plain', it.name); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy'; },
         ondragend: () => { this.dragging = null; this.onDragEnd?.(); } },
       previewButton(it),
-      miniWave(it),
+      miniWave(it, false, ARB_BARS),
       el('span', { class: 'qn' }, it.name),
       el('span', { class: 'qd' }, fmtTime(it.duration))), add);
     }));

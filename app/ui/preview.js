@@ -31,7 +31,27 @@ export function togglePreview(it, forceStart = false) {
   };
   player.play().catch(() => { });
   markPlaying();
+  follow();
   changed?.();
+}
+/** Plays `it` from `f` of the way along it (0 to 1). @param {Item} it @param {number} f */
+export function previewFrom(it, f) {
+  if (!isPlaying(it)) togglePreview(it, true);
+  player.seekTo(f);
+}
+// The outlines of the sound that plays fill up to where it has got.
+let following = false;
+function follow() {
+  if (following) return;
+  following = true;
+  const tick = () => {
+    const path = state.playingItem?.path, f = path && player.duration ? player.currentTime / player.duration : 0;
+    for (const n of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.mini[data-path] .mini-played'))) {
+      n.style.clipPath = /** @type {HTMLElement} */ (n.parentElement).dataset.path === path ? `inset(0 ${((1 - f) * 100).toFixed(2)}% 0 0)` : '';
+    }
+    if (path) requestAnimationFrame(tick); else following = false;
+  };
+  requestAnimationFrame(tick);
 }
 export function stopPreview() {
   player.pause();
