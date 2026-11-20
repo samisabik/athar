@@ -1,6 +1,6 @@
 import { el, ib, icon, notice, toast, fail, modal, confirmModal, focusable, remember, recall } from './ui.js';
 import { lib } from './native.js';
-import { fmtTime } from './time.js';
+import { fmtTime, fmtTick } from './time.js';
 import { invoke, now, listen } from './engine.js';
 import { SETTINGS } from './settings.js';
 import { baseOf, stemOf, plural } from './names.js';
@@ -496,7 +496,7 @@ export class Arranger {
     /** @type {[number, string][]} */
     const marks = [];
     const step = TICKS.find(s => s * this.pps >= 72) || TICKS[TICKS.length - 1];
-    for (let t = 0; t < end; t += step) marks.push([t, t < 60 ? `${+t.toFixed(2)}s` : fmtTime(t)]);
+    for (let t = 0; t < end; t += step) marks.push([t, t < 60 ? `${+t.toFixed(2)}s` : fmtTick(t)]);
     const track = el('div', { class: 'arr-track', 'data-tip': 'Click to choose where playback starts',
       onpointerdown: (/** @type {PointerEvent} */ e) => {
         if (e.button !== 0) return;
