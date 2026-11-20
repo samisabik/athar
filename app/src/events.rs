@@ -1,8 +1,8 @@
 //! What the page is told without asking: the engine clock, sounds that ended, the Arranger's
-//! passes, the spectrum while the EQ shows it, a take's progress while recording, and the
-//! library's status when it changes.
+//! passes, how far a found sound has played, the spectrum while the EQ shows it, a take's
+//! progress while recording, and the library's status when it changes.
 
-use crate::{arr::Arr, engine::Engine, input::Input, library::Library};
+use crate::{arr::Arr, engine::Engine, input::Input, library::Library, player::Player};
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -12,6 +12,7 @@ use tauri::{AppHandle, Emitter, Manager};
 /// The clock is sent this often; the page counts time in between.
 const CLOCK: Duration = Duration::from_millis(250);
 const SPECTRUM: Duration = Duration::from_millis(33);
+const PLAYING: Duration = Duration::from_millis(33);
 const RECORDING: Duration = Duration::from_millis(40);
 /// The library's status is looked at this often, and sent when it has changed. While sounds are
 /// analysed only the counts move, and those are sent at most once in STATUS_COUNTS.
@@ -27,7 +28,7 @@ pub fn start(app: AppHandle) {
     std::thread::spawn(move || {
         let engine = app.state::<Arc<Engine>>().inner().clone();
         let lib = app.state::<Arc<Library>>().inner().clone();
-        let (mut clock, mut spec, mut rec) = (Instant::now() - CLOCK, Instant::now(), Instant::now());
+        let (mut clock, mut spec, mut rec, mut found) = (Instant::now() - CLOCK, Instant::now(), Instant::now(), Instant::now());
         let (mut status_seen, mut status_sent, mut status_at) = (Instant::now() - STATUS, serde_json::Value::Null, Instant::now());
         let mut arr_seen = 0;
         loop {
@@ -39,6 +40,12 @@ pub fn start(app: AppHandle) {
             }
             if let Some(st) = app.state::<Arr>().changed(&mut arr_seen) {
                 let _ = app.emit("arranger", st);
+            }
+            if found.elapsed() >= PLAYING {
+                found = Instant::now();
+                if let Some(st) = app.state::<Player>().status() {
+                    let _ = app.emit("discover-playing", st);
+                }
             }
             if app.state::<Watch>().spectrum.load(Ordering::Relaxed) && spec.elapsed() >= SPECTRUM {
                 spec = Instant::now();

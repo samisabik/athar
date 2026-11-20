@@ -1,6 +1,6 @@
 import { el, ib, icon, notice, fail, modal, focusable, reduceMotion, remember, recall, typePlaceholder } from './ui.js';
 import { lib } from './native.js';
-import { invoke, listen, now, play as playSound, stop as stopSound, onEnded } from './engine.js';
+import { invoke, listen, voiceId, onEnded, forget } from './engine.js';
 import { fmtTime } from './time.js';
 import { baseOf } from './names.js';
 import { registerPlayer, stopOthers } from './players.js';
@@ -39,7 +39,6 @@ const mb = (/** @type {number | undefined} */ n) => n ? `${(n / 1048576).toFixed
     @typedef {{ id: string | number, title: string, creator?: string, url?: string | null, duration?: number | null, license?: string, via?: string, page?: string, wave?: number[] | null }} Found */
 /** @typedef {{ name: string, url: string, duration?: number | null, size?: number }} FoundFile */
 /** @typedef {import('./search.js').Project} Project */
-/** @typedef {{ key: string, partial: boolean, duration: number }} Preview */
 /** Search of free online sound archives. A found sound plays from the archive; adding it
     downloads it into a library folder with its licence and origin in the note. */
 export class Discover {
@@ -66,14 +65,13 @@ export class Discover {
         b.classList.add('pct'); /** @type {HTMLElement} */ (b.querySelector('.i')).textContent = `${pct}%`;
       }
     });
+    // The player tells how far the sound that plays has got (see player.rs).
+    listen('discover-playing', (/** @type {{ url: string, at: number, waiting: boolean, error: string | null }} */ s) => this.onPlaying(s));
     this.dest = recall(DEST_KEY);
-    // Previews are fetched and played natively; each found sound is fetched once.
     /** @type {string | null} */
     this.playingUrl = null;
     /** @type {number | null} */
     this.voice = null;
-    /** @type {Map<string, Promise<Preview>>} */
-    this.fetched = new Map();
     /** @type {HTMLDivElement} */ this.hello;
     /** @type {HTMLInputElement} */ this.q;
     /** @type {HTMLSelectElement} */ this.sourceSel;
@@ -85,7 +83,6 @@ export class Discover {
     /** @type {boolean | undefined} */ this.visible;
     /** @type {boolean | undefined} */ this.loading;
     /** @type {boolean | undefined} */ this.waiting;
-    /** @type {boolean | undefined} */ this.toldPartial;
     /** @type {boolean | undefined} */ this.outlining;
     /** @type {string | null | undefined} */ this.idea;
     /** Stops the ideas being typed into the empty search box. @type {(() => void) | null} */ this.stopTyping = null;
@@ -186,41 +183,49 @@ export class Discover {
     this.paint();
   }
 
-  /** @param {string} url */
-  async play(url) {
-    if (this.playingUrl === url) return this.stop();
-    this.stop();
+  /** Plays `url`, or stops it when it is the one playing. With `at`, a point between 0 and 1 along the sound, it plays from there. @param {string} url @param {number | null} [at] */
+  async play(url, at = null) {
+    if (this.playingUrl === url && at == null) return this.stop();
+    // The player stops what it played before.
+    this.clear();
     stopOthers('discover');
-    // Archives can take several seconds to send a file, so the button shows the wait.
-    this.playingUrl = url; this.waiting = true;
+    const id = voiceId();
+    // An archive can take a moment to answer, so the button shows the wait.
+    this.playingUrl = url; this.voice = id; this.waiting = true;
     this.paint();
+    onEnded(id, () => { if (this.voice === id) this.stop(); });
     try {
       const duration = this.items.find(i => i.url === url)?.duration ?? [...this.open.values()].flat().find(f => f?.url === url)?.duration ?? null;
-      if (!this.fetched.has(url)) this.fetched.set(url, invoke('discover_preview', { url, duration }));
-      const { key, partial } = /** @type {Preview} */ (await this.fetched.get(url));
-      if (partial && !this.toldPartial) { this.toldPartial = true; notice('Long sounds preview their first part, so they start sooner. Add fetches the whole sound.', 6000); }
-      if (this.playingUrl !== url) return;
-      let id;
-      try { id = await playSound(key); }
-      catch { this.fetched.delete(url); this.fetched.set(url, invoke('discover_preview', { url, duration })); id = await playSound(/** @type {Preview} */ (await this.fetched.get(url)).key); }
-      if (this.playingUrl !== url) return void stopSound(id);
-      this.voice = id; this.waiting = false; this.paint();
-      this.followPlay(id, url, now(), duration || /** @type {Preview} */ (await this.fetched.get(url)).duration);
-      onEnded(id, () => { if (this.voice === id) { this.voice = null; this.playingUrl = null; this.paint(); } });
+      const { notice: told } = await invoke('discover_play', { id, url, duration, at });
+      if (told) notice(told, 6000);
     } catch (e) {
-      this.fetched.delete(url);
-      if (this.playingUrl === url) { notice(String(/** @type {Error} */ (e)?.message || e) || 'That sound could not be played from the archive'); this.stop(); }
+      if (this.voice === id) { notice(String(/** @type {Error} */ (e)?.message || e) || 'That sound could not be played from the archive'); this.stop(); }
     }
+  }
+  /** The sound that plays has got further. @param {{ url: string, at: number, waiting: boolean, error: string | null }} s */
+  onPlaying(s) {
+    if (s.url !== this.playingUrl) return;
+    if (s.error) notice(s.error);
+    if (s.waiting !== this.waiting) { this.waiting = s.waiting; this.paint(); }
+    for (const n of this.list.querySelectorAll('.mini[data-url] .mini-played')) {
+      if (/** @type {HTMLElement} */ (n.parentElement).dataset.url === s.url) /** @type {HTMLElement} */ (n).style.clipPath = `inset(0 ${((1 - s.at) * 100).toFixed(2)}% 0 0)`;
+    }
+  }
+  clear() {
+    if (this.voice != null) forget(this.voice);
+    this.playingUrl = null; this.voice = null; this.waiting = false;
   }
   stop() {
     if (!this.playingUrl) return;
-    this.playingUrl = null; this.waiting = false;
-    if (this.voice != null) { stopSound(this.voice); this.voice = null; }
+    const id = this.voice;
+    this.clear();
+    invoke('discover_stop', { id }).catch(() => { });
     this.paint();
   }
   /** Back to the landing: called when the page is left, so it opens fresh next time. */
   reset() {
-    this.stop(); this.seq++; this.visible = false; this.stopTyping?.(); this.stopTyping = null;
+    this.stop(); invoke('discover_stop', { close: true }).catch(() => { });
+    this.seq++; this.visible = false; this.stopTyping?.(); this.stopTyping = null;
     this.query = ''; this.items = []; this.more = false; this.sort = null; this.loading = false; this.page = 1; this.open.clear();
     this.q.value = '';
     this.paint();
@@ -307,20 +312,16 @@ export class Discover {
     } else if (playing) svg = '<svg viewBox="0 0 100 24" preserveAspectRatio="none"><path class="track" d="M0 12H100"/></svg>';
     if (playing) { box.dataset.url = /** @type {string} */ (it.url); svg += `<span class="mini-played">${svg}</span>`; }
     box.innerHTML = svg;
+    if (svg) {
+      box.dataset.tip = 'Click to play from that point';
+      box.onclick = (e) => {
+        e.stopPropagation();
+        const r = box.getBoundingClientRect();
+        this.cur = this.shown().indexOf(it);
+        this.play(/** @type {string} */ (it.url), Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)));
+      };
+    }
     return box;
-  }
-  // Moves the fill along while the sound `id` plays, from engine time t0 over `dur` seconds.
-  /** @param {number} id @param {string} url @param {number} t0 @param {number} dur */
-  followPlay(id, url, t0, dur) {
-    const tick = () => {
-      if (this.voice !== id) return;
-      const f = Math.max(0, Math.min(1, (now() - t0) / dur));
-      for (const n of this.list.querySelectorAll('.mini[data-url] .mini-played')) {
-        if (/** @type {HTMLElement} */ (n.parentElement).dataset.url === url) /** @type {HTMLElement} */ (n).style.clipPath = `inset(0 ${((1 - f) * 100).toFixed(2)}% 0 0)`;
-      }
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
   }
   async loadOutlines() {
     if (this.source !== 'openverse' || this.outlining) return;

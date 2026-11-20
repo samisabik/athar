@@ -16,6 +16,7 @@ use tauri::State;
 type Lib<'a> = State<'a, Arc<crate::library::Library>>;
 type Audio<'a> = State<'a, Arc<crate::engine::Engine>>;
 type Files<'a> = State<'a, Arc<crate::sounds::Sounds>>;
+type Found<'a> = State<'a, crate::player::Player>;
 type Ed<'a> = State<'a, crate::doc::Doc>;
 type Arr<'a> = State<'a, crate::arr::Arr>;
 type Rec<'a> = State<'a, crate::input::Input>;
