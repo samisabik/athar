@@ -14,9 +14,11 @@ mod finder_drop;
 mod input;
 mod library;
 mod mapnames;
+mod player;
 mod protocol;
 mod sounds;
 mod sp404;
+mod stream;
 #[cfg(test)]
 mod testkit;
 mod tsne;
@@ -35,6 +37,7 @@ fn main() {
         .manage(engine.clone())
         .manage(sounds.clone())
         .manage(doc::Doc::new(engine.clone()))
+        .manage(player::Player::new(engine.clone(), sounds.clone()))
         .manage(arr::Arr::new(engine, sounds))
         .manage(input::Input::default())
         .manage(events::Watch::default())
@@ -58,8 +61,8 @@ fn main() {
             editor::fx_curve, editor::ed_save, editor::ed_download,
             arranger::arr_load, arranger::arr_keep, arranger::arr_play, arranger::arr_stop, arranger::arr_set, arranger::arr_save,
             recorder::rec_devices, recorder::rec_start, recorder::rec_stop, recorder::rec_discard, recorder::rec_save,
-            found::discover_sources, found::discover_search, found::discover_waveform, found::discover_files, found::discover_preview,
-            found::discover_save,
+            found::discover_sources, found::discover_search, found::discover_waveform, found::discover_files, found::discover_play,
+            found::discover_stop, found::discover_save,
             save::batch_save,
             window::set_dirty, window::quit_now, window::debug_log,
         ])

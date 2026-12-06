@@ -1,12 +1,14 @@
 //! Discover: searching the online archives, previewing a found sound and adding it to a project.
 
-use super::{progress, s, Files, Lib};
-use crate::discover::{self, Amount};
+use super::{progress, s, Found, Lib};
+use crate::discover::{self, Amount, Incoming};
 use crate::library::{Library, Res};
-use crate::sounds::Sound;
+use crate::player::Archive;
+use crate::sounds::{self, Sound};
 use athar_core::decode::{decode, Decoded};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How much of a found sound a preview fetches: about PREVIEW_FETCH_SECONDS of it when its
@@ -68,35 +70,67 @@ pub fn clear_old_previews() {
     }
 }
 
-/// A found sound fetched from its archive and decoded for the engine, to preview it: the start of
-/// a long file, or all of a short one. Progress goes out as `discover-progress` events.
+/// The online archives, as the Discover player reads them.
+struct Online<'a> {
+    app: &'a tauri::AppHandle,
+}
+
+impl Archive for Online<'_> {
+    fn incoming(&self, url: &str, start: f64) -> Res<Incoming> {
+        discover::incoming(url, start)
+    }
+
+    /// The start of a long file, or all of a short one; with `whole` all of the file, up to the
+    /// length the preview player holds. Progress goes out as `discover-progress` events.
+    fn fetched(&self, url: &str, duration: Option<f64>, whole: bool) -> Res<(Arc<Sound>, bool)> {
+        let tell = progress(self.app, url);
+        let dir = preview_dir();
+        let fetch = |amount: Amount| -> Res<(Decoded, bool)> {
+            let (path, partial) = discover::fetch(url, &dir, "preview", amount, &tell)?;
+            let d = decode(&path);
+            let _ = std::fs::remove_file(&path);
+            Ok((d.map_err(|_| "That sound could not be played from the archive".to_string())?, partial))
+        };
+        let start = |total: u64| match duration.filter(|d| *d > 0.0) {
+            Some(d) if total > 0 => ((total as f64 * PREVIEW_FETCH_SECONDS / d) as u64).clamp(256 * 1024, PREVIEW_BYTES),
+            _ => PREVIEW_BYTES,
+        };
+        // Some formats cannot be read from their start alone (an MP4 can keep its index at the
+        // end); those are fetched whole, when they are small enough to decode in one go.
+        let all = Amount::Whole(PREVIEW_WHOLE_BYTES, "That sound is too large to preview. Add it to a project to hear it");
+        let (mut d, partial) = if whole {
+            fetch(all)?
+        } else {
+            match fetch(Amount::Start(&start)) {
+                Ok((d, partial)) if d.frames() > 0 => (d, partial),
+                Ok((_, true)) | Err(_) => fetch(all)?,
+                Ok(r) => r,
+            }
+        };
+        let cap = if whole { sounds::PREVIEW_MAX_SECONDS } else { PREVIEW_SECONDS } * d.sr as usize;
+        let partial = partial || d.frames() > cap;
+        d.channels.iter_mut().for_each(|c| c.truncate(cap));
+        Ok((Sound::new(d.channels, d.sr), partial))
+    }
+}
+
+/// Plays a found sound as voice `id`, from `at` of the way along it (0 to 1) or from its start.
+/// Answers whether it plays and a notice to show; `discover-playing` events then tell how far
+/// along it is (see player.rs).
 #[tauri::command(async)]
-pub fn discover_preview(app: tauri::AppHandle, files: Files, url: String, duration: Option<f64>) -> Res<Value> {
-    let tell = progress(&app, &url);
-    let dir = preview_dir();
-    let fetch = |amount: Amount| -> Res<(Decoded, bool)> {
-        let (path, partial) = discover::fetch(&url, &dir, "preview", amount, &tell)?;
-        let d = decode(&path);
-        let _ = std::fs::remove_file(&path);
-        Ok((d.map_err(|_| "That sound could not be played from the archive".to_string())?, partial))
-    };
-    let start = |total: u64| match duration.filter(|d| *d > 0.0) {
-        Some(d) if total > 0 => ((total as f64 * PREVIEW_FETCH_SECONDS / d) as u64).clamp(256 * 1024, PREVIEW_BYTES),
-        _ => PREVIEW_BYTES,
-    };
-    // Some formats cannot be read from their start alone (an MP4 can keep its index at the end);
-    // those are fetched whole, when they are small enough to decode in one go.
-    let whole = Amount::Whole(PREVIEW_WHOLE_BYTES, "That sound is too large to preview. Add it to a project to hear it");
-    let (mut d, partial) = match fetch(Amount::Start(&start)) {
-        Ok((d, partial)) if d.frames() > 0 => (d, partial),
-        Ok((_, true)) | Err(_) => fetch(whole)?,
-        Ok(r) => r,
-    };
-    let cap = PREVIEW_SECONDS * d.sr as usize;
-    let partial = partial || d.frames() > cap;
-    d.channels.iter_mut().for_each(|c| c.truncate(cap));
-    let duration = d.duration();
-    Ok(json!({"key": files.upload(Sound::new(d.channels, d.sr)), "duration": duration, "partial": partial}))
+pub fn discover_play(app: tauri::AppHandle, player: Found, id: u64, url: String, duration: Option<f64>, at: Option<f64>) -> Res<Value> {
+    player.play(&Online { app: &app }, id, &url, duration, at)
+}
+
+/// Stops the play `id`. With `close` the page has left Discover: whatever plays stops, and the
+/// sounds that are arriving are let go.
+#[tauri::command(async)]
+pub fn discover_stop(player: Found, id: Option<u64>, close: Option<bool>) {
+    if close.unwrap_or(false) {
+        player.close();
+    } else {
+        player.stop(id);
+    }
 }
 
 /// Downloads a found sound into a project's folder and adds it to the project, with where it

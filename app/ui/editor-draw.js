@@ -2,7 +2,7 @@
 // is in view, regions, the selection, fades and the playhead.
 
 import { doc } from './native.js';
-import { fmtTime } from './time.js';
+import { fmtTick } from './time.js';
 import { noteAt, hzLabel } from './units.js';
 import { fitCanvas, palette, monoFont } from './canvas.js';
 
@@ -101,7 +101,7 @@ export function draw(ed) {
   } else for (let t = t0; ed.sampleToX(t * ed.sr) < W; t += tick) {
     const x = ed.sampleToX(t * ed.sr);
     if (x >= 1) g.fillRect(x, RULER - 5, 1, 5);
-    g.fillText(tick < 0.01 ? t.toFixed(4) : tick < 1 ? t.toFixed(2) : fmtTime(t), x + 3, 11);
+    g.fillText(tick < 0.01 ? t.toFixed(4) : tick < 1 ? t.toFixed(2) : fmtTick(t), x + 3, 11);
   }
   g.fillStyle = col('--accent');
   const m = Math.round(head);

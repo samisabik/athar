@@ -7,7 +7,7 @@ import { state } from './store.js';
 import { SETTINGS } from './settings.js';
 import { baseOf, plural } from './names.js';
 import { projectOf, placeChip } from './places.js';
-import { isPlaying, togglePreview, stopPreview } from './preview.js';
+import { isPlaying, togglePreview, stopPreview, previewFrom } from './preview.js';
 import { openPath } from './editing.js';
 import { hasFolders, loadCats, loadFolders, loadProjects, refreshSide } from './sidebar.js';
 import { loadTags, renderCard } from './card.js';
@@ -192,19 +192,25 @@ function emptyState() {
 
 const MINI_BARS = 48, MINI_H = 24;
 
-// The sound's shape as one SVG path.
+// The sound's shape as one SVG path. With `seek`, a click along it plays the sound from there.
+// A narrow one draws fewer `bars`, so they stay apart.
 /** @param {Item} it */
-export function miniWave(it) {
+export function miniWave(it, seek = false, bars = MINI_BARS) {
   const peaks = it.peaks || [], w = el('span', { class: 'mini', 'aria-hidden': 'true' });
   if (!peaks.length) return w;
   let d = '';
-  for (let i = 0; i < MINI_BARS; i++) {
-    const a = Math.floor(i * peaks.length / MINI_BARS), b = Math.max(a + 1, Math.floor((i + 1) * peaks.length / MINI_BARS));
+  for (let i = 0; i < bars; i++) {
+    const a = Math.floor(i * peaks.length / bars), b = Math.max(a + 1, Math.floor((i + 1) * peaks.length / bars));
     let m = 0; for (let j = a; j < b; j++) m = Math.max(m, peaks[j]);
     const h = Math.max(1, m / 255 * MINI_H);
     d += `M${i + 0.5} ${((MINI_H - h) / 2).toFixed(1)}v${h.toFixed(1)}`;
   }
-  w.innerHTML = `<svg viewBox="0 0 ${MINI_BARS} ${MINI_H}" preserveAspectRatio="none"><path d="${d}"/></svg>`;
+  const svg = `<svg viewBox="0 0 ${bars} ${MINI_H}" preserveAspectRatio="none"><path d="${d}"/></svg>`;
+  w.innerHTML = seek ? `${svg}<span class="mini-played">${svg}</span>` : svg;
+  if (seek) {
+    w.dataset.path = it.path;
+    w.onclick = (e) => { e.stopPropagation(); const r = w.getBoundingClientRect(); previewFrom(it, Math.max(0, Math.min(1, (e.clientX - r.left) / r.width))); };
+  }
   return w;
 }
 

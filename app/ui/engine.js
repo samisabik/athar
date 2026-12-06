@@ -58,12 +58,15 @@ export function forget(id) { waiting.delete(id); }
 
 export const setVolume = (/** @type {number} */ v) => invoke('audio_volume', { v }).catch(() => { });
 
+/** An id for a voice the page starts. */
+export const voiceId = () => Math.floor(Math.random() * 2 ** 31) + 2 ** 32;
+
 /**
  * Plays a sound the engine holds (`key`) from `offset` seconds; resolves with its id.
  * @param {string} key @param {{ offset?: number, duration?: number | null, loop?: [number, number] | null }} [o] @returns {Promise<number>}
  */
 export async function play(key, { offset = 0, duration = null, loop = null } = {}) {
-  const id = Math.floor(Math.random() * 2 ** 31) + 2 ** 32;
+  const id = voiceId();
   await invoke('audio_start', { req: { id, sound: key, offset, duration, looped: loop } });
   return id;
 }

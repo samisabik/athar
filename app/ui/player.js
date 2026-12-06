@@ -45,6 +45,13 @@ export class Player {
   addEventListener(type, f) {
     if (type === 'loadedmetadata') { if (this.sound?.duration) f(); else this.waiting.push(f); }
   }
+  /** Moves to `f` of the way along the sound (0 to 1), once its length is known. @param {number} f */
+  seekTo(f) {
+    this.addEventListener('loadedmetadata', () => {
+      const t = f * this.duration;
+      if (this.token) this.currentTime = t; else this.pausedAt = t;
+    });
+  }
   async play() {
     if (!this.paused) return;
     this.paused = false;

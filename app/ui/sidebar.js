@@ -247,7 +247,7 @@ function projectRow(p, it, items = []) {
     ondragleave: (/** @type {DragEvent} */ e) => /** @type {HTMLElement} */ (e.currentTarget).classList.remove('drop-before', 'drop-after'),
     ondrop: (/** @type {DragEvent} */ e) => { if (!dragPath || dragPath === it.path || dragPad != null) return; e.preventDefault(); e.stopPropagation(); const from = dragPath; dragPath = null; moveInProject(p, items, from, it.path, over(e)); } },
     previewButton(it),
-    miniWave(it),
+    miniWave(it, true),
     el('span', { class: 'qn' }, it.name),
     el('span', { class: 'qd' }, [it.category, fmtTime(it.duration)].filter(Boolean).join(' · ')),
     ib('close', 'Remove from project', async (e) => {
@@ -308,7 +308,7 @@ function padsArea(p, items, pads) {
     },
       el('span', { class: 'pn' }, padName(n)),
       it ? el('span', { class: 'qn' }, stemOf(it.name)) : null,
-      it ? miniWave(it) : null,
+      it ? miniWave(it, true) : null,
       it ? ib('close', 'Clear pad', (e) => { e.stopPropagation(); clear(it.path); }, 'padx') : null);
     if (it) {
       c.padPath = it.path;

@@ -10,6 +10,7 @@
 //! with (voices, replaced automation) goes to another thread to be freed.
 
 use crate::sounds::{Channels, Sound};
+use crate::stream::Stream;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
 use std::collections::HashMap;
@@ -169,11 +170,17 @@ enum Step {
     Tap,
 }
 
+/// What a voice plays: a whole sound, or one that is still arriving.
+enum Source {
+    Whole(Channels),
+    Arriving(Arc<Stream>),
+}
+
 struct Voice {
     id: u64,
-    /// The device rate `data` was made for.
+    /// The device rate `src` was made for.
     rate: u32,
-    data: Channels,
+    src: Source,
     start: u64,
     pos: usize,
     end: usize,
@@ -451,7 +458,7 @@ impl Engine {
         let _ = self.tx.send(Cmd::Start(Box::new(Voice {
             id,
             rate,
-            data,
+            src: Source::Whole(data),
             start: ((when * r).max(0.0)) as u64,
             pos,
             end: if looped.is_some() { n } else { end },
@@ -460,6 +467,32 @@ impl Engine {
             steps: Vec::with_capacity(chain.len()),
             filt: vec![[0.0; 4]; chain.iter().filter(|l| matches!(l, Link::Filter(_))).count() * 2],
             chain,
+        })));
+        Ok(())
+    }
+
+    /// Plays a sound that is still arriving, from `offset` seconds, at `when` on the engine
+    /// clock. Where nothing has arrived yet it is silent and waits; it ends at the end of a
+    /// stream that is whole.
+    pub fn play_stream(&self, id: u64, stream: &Arc<Stream>, when: f64, offset: f64) -> Result<(), String> {
+        let rate = self.rate();
+        if stream.rate != rate {
+            return Err("The sound output changed since that sound was fetched".into());
+        }
+        let pos = (offset.max(0.0) * rate as f64) as usize;
+        stream.set_at(pos);
+        let _ = self.tx.send(Cmd::Start(Box::new(Voice {
+            id,
+            rate,
+            src: Source::Arriving(stream.clone()),
+            start: ((when * rate as f64).max(0.0)) as u64,
+            pos,
+            end: usize::MAX,
+            looped: None,
+            stop_at: None,
+            steps: Vec::new(),
+            filt: Vec::new(),
+            chain: Vec::new(),
         })));
         Ok(())
     }
@@ -609,9 +642,16 @@ impl Voice {
     /// Adds this voice's part of the block that starts at frame `t0` and spans the engine times
     /// `span` to `out` and, past a tap, to `tap`. False once the voice has ended.
     fn render(&mut self, out: &mut [f32], channels: usize, t0: u64, span: (f64, f64), gains: &HashMap<u64, Gain>, filters: &HashMap<u64, Coefs>, tap: &mut [f32]) -> bool {
-        if self.data.is_empty() {
-            return false;
-        }
+        // How far a stream can be played in this block, and whether that is all there will be.
+        // `done` is read first: once it is set, `filled` no longer moves.
+        let (stereo, whole, filled) = match &self.src {
+            Source::Whole(d) if d.is_empty() => return false,
+            Source::Whole(d) => (d.len() > 1, true, usize::MAX),
+            Source::Arriving(s) => {
+                let whole = s.done();
+                (true, whole, s.filled())
+            }
+        };
         self.steps.clear();
         let mut states = 0;
         for link in &self.chain {
@@ -625,7 +665,6 @@ impl Voice {
             });
         }
         let frames = tap.len();
-        let stereo = self.data.len() > 1;
         for i in 0..frames {
             let now = t0 + i as u64;
             if now < self.start {
@@ -634,8 +673,13 @@ impl Voice {
             if self.stop_at.is_some_and(|s| now >= s) || self.pos >= self.end {
                 return false;
             }
-            let mut l = self.data[0][self.pos];
-            let mut r = if stereo { self.data[1][self.pos] } else { l };
+            let (mut l, mut r) = match &self.src {
+                Source::Whole(d) => (d[0][self.pos], if stereo { d[1][self.pos] } else { d[0][self.pos] }),
+                Source::Arriving(_) if self.pos >= filled && whole => return false,
+                // Nothing here yet: silent until it arrives.
+                Source::Arriving(_) if self.pos >= filled => break,
+                Source::Arriving(s) => s.frame(self.pos),
+            };
             let frac = i as f32 / frames as f32;
             for step in &self.steps {
                 match *step {
@@ -671,6 +715,9 @@ impl Voice {
                     self.pos = a;
                 }
             }
+        }
+        if let Source::Arriving(s) = &self.src {
+            s.set_at(self.pos);
         }
         true
     }
@@ -749,7 +796,7 @@ mod tests {
         let (e, _rx, _garbage) = Engine::new();
         let mut g = e.graph.lock().unwrap();
         for id in [1, 2] {
-            let v = Voice { id, rate: g.rate, data: Arc::new(vec![vec![0.0; 1]]), start: 0, pos: 0, end: 1, looped: None, stop_at: None, chain: vec![], steps: vec![], filt: vec![] };
+            let v = Voice { id, rate: g.rate, src: Source::Whole(Arc::new(vec![vec![0.0; 1]])), start: 0, pos: 0, end: 1, looped: None, stop_at: None, chain: vec![], steps: vec![], filt: vec![] };
             g.apply(Cmd::Start(Box::new(v)), 0, &outlets);
         }
         let mut out = [0.0; 8];
@@ -757,6 +804,33 @@ mod tests {
         assert_eq!(taken.try_iter().collect::<Vec<u64>>(), vec![1]);
         g.render(&mut out, 1, 8, &outlets);
         assert_eq!(taken.try_iter().collect::<Vec<u64>>(), vec![2]);
+    }
+
+    #[test]
+    fn an_arriving_sound_waits_for_what_has_not_come_and_ends_once_it_is_whole() {
+        use crate::stream::{Writer, PIECE};
+        let (e, rx, _garbage) = Engine::new();
+        let s = Stream::new(48_000, 1, PIECE * 4, Arc::default());
+        let mut w = Writer::new(s.clone());
+        e.play_stream(5, &s, 0.0, 0.0).unwrap();
+        assert!(pump(&e, &rx, 64).iter().all(|x| *x == 0.0), "silent before anything has arrived");
+        w.push(&vec![1.0; PIECE + 8]);
+        let out = pump(&e, &rx, PIECE + 64);
+        assert!(out[..PIECE].iter().all(|x| (*x - 0.8).abs() < 1e-6));
+        assert!(out[PIECE..].iter().all(|x| *x == 0.0), "and again where the next piece is not whole yet");
+        assert_eq!(s.at(), PIECE);
+        assert!(e.take_ended().is_empty());
+        w.finish();
+        let out = pump(&e, &rx, 64);
+        assert!(out[..8].iter().all(|x| (*x - 0.8).abs() < 1e-6) && out[8..].iter().all(|x| *x == 0.0));
+        assert_eq!(e.take_ended(), vec![5]);
+        // A start further in than what has arrived waits there.
+        let late = Stream::new(48_000, 1, PIECE * 4, Arc::default());
+        e.play_stream(6, &late, e.now(), 1.0).unwrap();
+        pump(&e, &rx, 64);
+        assert_eq!(late.at(), 48_000);
+        // One made for another device rate is refused.
+        assert!(e.play_stream(7, &Stream::new(44_100, 1, PIECE, Arc::default()), 0.0, 0.0).is_err());
     }
 
     #[test]

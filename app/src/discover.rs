@@ -87,12 +87,19 @@ fn file_agent() -> &'static ureq::Agent {
 /// GET, following redirects only to another of the archives. Returns the response and the
 /// address it finally came from.
 fn open(agent: &ureq::Agent, url: &str) -> Result<(ureq::http::Response<ureq::Body>, Uri), String> {
+    open_from(agent, url, 0)
+}
+
+/// `open`, asking for the file from byte `from` on. An archive that sends parts answers 206.
+fn open_from(agent: &ureq::Agent, url: &str, from: u64) -> Result<(ureq::http::Response<ureq::Body>, Uri), String> {
     let mut uri: Uri = url.parse().map_err(|_| "That address is not one of the sound archives")?;
     for _ in 0..6 {
         if !allowed(&uri) {
             return Err("That address is not one of the sound archives".into());
         }
-        let r = agent.get(&uri).call().map_err(|_| "Could not reach the archive. Check the internet connection".to_string())?;
+        let get = agent.get(&uri);
+        let get = if from > 0 { get.header("range", format!("bytes={from}-")) } else { get };
+        let r = get.call().map_err(|_| "Could not reach the archive. Check the internet connection".to_string())?;
         let status = r.status().as_u16();
         if (300..400).contains(&status) {
             let loc = r.headers().get("location").and_then(|l| l.to_str().ok()).ok_or("The archive redirected without saying where")?;
@@ -344,15 +351,13 @@ pub fn download(url: &str, dest: &Path, name: &str, progress: &dyn Fn(u64, u64))
     fetch(url, dest, name, Amount::Whole(MAX_BYTES, "That file is larger than 400 MB"), progress).map(|(p, _)| p)
 }
 
-/// Fetches `amount` of a sound into `dest` under a name made from `name`. `progress` is told
-/// the bytes so far and how many are wanted (0 when unknown). Returns the file and whether it
-/// holds only the start of the sound.
-pub fn fetch(url: &str, dest: &Path, name: &str, amount: Amount, progress: &dyn Fn(u64, u64)) -> Result<(PathBuf, bool), String> {
-    let (r, from) = open(file_agent(), url)?;
+/// The kind of sound file an archive is sending, from its address or else from what it says.
+fn ext_of(r: &ureq::http::Response<ureq::Body>, from: &Uri) -> Result<String, String> {
+    let header = |name: &str| r.headers().get(name).and_then(|h| h.to_str().ok()).unwrap_or("");
     let path_ext = from.path().rsplit('/').next().and_then(|f| f.rsplit_once('.')).map(|(_, e)| e.to_lowercase());
-    let ext = match path_ext.filter(|e| AUDIO_EXTS.contains(&e.as_str())) {
+    Ok(match path_ext.filter(|e| AUDIO_EXTS.contains(&e.as_str())) {
         Some(e) => e,
-        None => match r.headers().get("content-type").and_then(|h| h.to_str().ok()).unwrap_or("").split(';').next().unwrap_or("").trim() {
+        None => match header("content-type").split(';').next().unwrap_or("").trim() {
             "audio/mpeg" | "audio/mp3" => "mp3".into(),
             "audio/wav" | "audio/x-wav" => "wav".into(),
             "audio/flac" => "flac".into(),
@@ -361,7 +366,45 @@ pub fn fetch(url: &str, dest: &Path, name: &str, amount: Amount, progress: &dyn 
             "audio/aiff" | "audio/x-aiff" => "aiff".into(),
             _ => return Err("That file is not a sound Athar can read".into()),
         },
-    };
+    })
+}
+
+/// A sound file as an archive sends it, read front to back.
+pub struct Incoming {
+    pub body: Box<dyn Read + Send>,
+    pub ext: String,
+    /// The part of the way into the file, 0 to 1, that `body` starts at.
+    pub start: f64,
+    /// Whether the archive can send this file from a point further in, and a reader can start
+    /// there: only an MP3 can be read from its middle.
+    pub jumps: bool,
+}
+
+/// Opens a sound to play it while it arrives, from `start` of the way in (0 to 1) when the
+/// archive and the kind of file allow it, otherwise from the beginning.
+pub fn incoming(url: &str, start: f64) -> Result<Incoming, String> {
+    let header = |r: &ureq::http::Response<ureq::Body>, name: &str| r.headers().get(name).and_then(|h| h.to_str().ok()).unwrap_or("").to_string();
+    let (r, from) = open(file_agent(), url)?;
+    let ext = ext_of(&r, &from)?;
+    let size: u64 = header(&r, "content-length").parse().unwrap_or(0);
+    let jumps = ext == "mp3" && size > 0 && header(&r, "accept-ranges").eq_ignore_ascii_case("bytes");
+    let byte = (size as f64 * start.clamp(0.0, 1.0)) as u64;
+    if !jumps || byte == 0 {
+        return Ok(Incoming { body: Box::new(r.into_body().into_reader()), ext, start: 0.0, jumps });
+    }
+    drop(r);
+    let (r, _) = open_from(file_agent(), url, byte)?;
+    // An archive that sends the whole file after all is read from the beginning.
+    let start = if r.status().as_u16() == 206 { byte as f64 / size as f64 } else { 0.0 };
+    Ok(Incoming { body: Box::new(r.into_body().into_reader()), ext, start, jumps })
+}
+
+/// Fetches `amount` of a sound into `dest` under a name made from `name`. `progress` is told
+/// the bytes so far and how many are wanted (0 when unknown). Returns the file and whether it
+/// holds only the start of the sound.
+pub fn fetch(url: &str, dest: &Path, name: &str, amount: Amount, progress: &dyn Fn(u64, u64)) -> Result<(PathBuf, bool), String> {
+    let (r, from) = open(file_agent(), url)?;
+    let ext = ext_of(&r, &from)?;
     let expected: u64 = r.headers().get("content-length").and_then(|h| h.to_str().ok()).and_then(|s| s.parse().ok()).unwrap_or(0);
     // `stop` ends a partial fetch; `most` is where a whole one is refused.
     let (stop, most, refusal) = match amount {

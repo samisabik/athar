@@ -1,9 +1,9 @@
 //! The names written on the Map. The map is cut into squares that halve each time the zoom
 //! doubles; in each square the most common family (far out) or kind (closer in) is named at the
-//! middle of its sounds, and closer in still a word the file names there share takes its place.
+//! middle of its sounds. Both come from what a sound sounds like, never from its file name.
 
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 /// The broad family each kind of sound belongs to, for the names shown zoomed out.
 const FAMILIES: &[(&str, &[&str])] = &[
@@ -19,26 +19,12 @@ const FAMILIES: &[(&str, &[&str])] = &[
     ("Machines", &["Traffic", "Machinery"]),
 ];
 
-/// Words of a file name that describe nothing: formats, tempo and the like.
-const DULL: &[&str] = &["wav", "aif", "aiff", "flac", "mp3", "ogg", "m4a", "bpm", "one", "shot", "oneshot", "loop", "the", "and", "edit", "min", "maj", "sample"];
-
 /// The family a kind belongs to; a kind outside every family is its own.
 pub fn family(kind: &str) -> &str {
     FAMILIES.iter().find(|(_, kinds)| kinds.contains(&kind)).map_or(kind, |f| f.0)
 }
 
-/// The words of a name that can describe a sound: letters only, longer than two, not dull.
-fn words_of(name: &str) -> Vec<String> {
-    name.to_lowercase().split(|c: char| !c.is_ascii_lowercase()).filter(|w| w.len() > 2 && !DULL.contains(w)).map(String::from).collect()
-}
-
-fn unique_words(name: &str) -> Vec<String> {
-    let mut seen = HashSet::new();
-    words_of(name).into_iter().filter(|w| seen.insert(w.clone())).collect()
-}
-
 struct Point<'a> {
-    name: &'a str,
     category: Option<&'a str>,
     x: f64,
     y: f64,
@@ -70,33 +56,6 @@ impl<K: std::hash::Hash + Eq + Clone, V: Default> Ordered<K, V> {
     }
 }
 
-/// Words in more than a third of all file names (a pack's own name, say) describe nothing.
-fn common_words(points: &[Point]) -> HashSet<String> {
-    let mut counts: HashMap<String, usize> = HashMap::new();
-    for p in points {
-        for w in unique_words(p.name) {
-            *counts.entry(w).or_default() += 1;
-        }
-    }
-    counts.into_iter().filter(|(_, n)| *n as f64 > points.len() as f64 / 3.0).map(|(w, _)| w).collect()
-}
-
-/// A word that most file names in a group share, if there is one, leaving out the kind's own
-/// name and the words every file has.
-fn shared_word(group: &[&Point], common: &HashSet<String>) -> Option<String> {
-    let kind: HashSet<String> = words_of(group[0].category.unwrap_or("")).into_iter().collect();
-    let mut counts: Ordered<String, usize> = Ordered::new();
-    for p in group {
-        for w in unique_words(p.name) {
-            if !common.contains(&w) && !kind.contains(&w) {
-                *counts.entry(w) += 1;
-            }
-        }
-    }
-    let best = counts.items.iter().fold(None::<&(String, usize)>, |b, c| if b.is_none_or(|b| c.1 > b.1) { Some(c) } else { b })?;
-    (best.1 >= 2 && best.1 as f64 >= group.len() as f64 * 0.5).then(|| best.0.clone())
-}
-
 /// The names to show at zoom `level` (0 to 5), biggest group first, in map units:
 /// `[{ key, text, n, x, y }]`, where key is `g:` and a family or `c:` and a kind.
 pub fn names(map: &Value, level: u32) -> Value {
@@ -105,11 +64,10 @@ pub fn names(map: &Value, level: u32) -> Value {
         .as_array()
         .into_iter()
         .flatten()
-        .map(|p| Point { name: p["name"].as_str().unwrap_or(""), category: p["category"].as_str(), x: p["x"].as_f64().unwrap_or(0.0), y: p["y"].as_f64().unwrap_or(0.0) })
+        .map(|p| Point { category: p["category"].as_str(), x: p["x"].as_f64().unwrap_or(0.0), y: p["y"].as_f64().unwrap_or(0.0) })
         .collect();
     let cell = 0.26 / 2f64.powi(level as i32);
     let broad = level == 0;
-    let common = if level >= 2 { common_words(&points) } else { HashSet::new() };
     // Squares in first-seen order, each with its groups in first-seen order.
     let mut cells: Ordered<(i64, i64), Ordered<String, Vec<&Point>>> = Ordered::new();
     for p in &points {
@@ -126,10 +84,7 @@ pub fn names(map: &Value, level: u32) -> Value {
         if group.len() < least {
             continue;
         }
-        let text = match if level >= 2 { shared_word(group, &common) } else { None } {
-            Some(w) => w[..1].to_uppercase() + &w[1..],
-            None => key[2..].to_string(),
-        };
+        let text = key[2..].to_string();
         let n = group.len();
         let x = group.iter().map(|p| p.x).sum::<f64>() / n as f64;
         let y = group.iter().map(|p| p.y).sum::<f64>() / n as f64;
@@ -164,20 +119,14 @@ mod tests {
     }
 
     #[test]
-    fn closer_in_a_shared_word_names_the_group() {
+    fn closer_in_a_square_is_named_after_its_kind_whatever_its_files_are_called() {
         let map = json!([pt("Dusty Kick 1.wav", "Kick", 0.01, 0.01), pt("Dusty Kick 2.wav", "Kick", 0.02, 0.01), pt("Dusty Kick 3.wav", "Kick", 0.015, 0.02),
-            pt("Snare 1.wav", "Snare", 0.8, 0.8), pt("Snare 2.wav", "Snare", 0.81, 0.8), pt("Snare 3.wav", "Snare", 0.8, 0.81),
-            pt("Pad.wav", "Synth pad", 0.5, 0.5), pt("Glass.wav", "FX", 0.3, 0.7), pt("Tape.wav", "Texture", 0.7, 0.3), pt("Wood.wav", "Wood", 0.3, 0.3)]);
-        let n = names(&map, 2);
-        assert_eq!(n[0]["text"], "Dusty");
-        assert_eq!(n[1]["text"], "Snare");
-    }
-
-    #[test]
-    fn dull_and_common_words_name_nothing() {
-        assert_eq!(words_of("Kick_120bpm_one shot.wav"), vec!["kick".to_string()]);
-        let map = json!([pt("Pack Rain 1.wav", "Rain", 0.1, 0.1), pt("Pack Wind 2.wav", "Wind", 0.5, 0.5), pt("Pack Fire.wav", "Fire", 0.9, 0.9)]);
-        let points: Vec<Point> = map.as_array().unwrap().iter().map(|p| Point { name: p["name"].as_str().unwrap(), category: p["category"].as_str(), x: 0.0, y: 0.0 }).collect();
-        assert!(common_words(&points).contains("pack"));
+            pt("Snare 1.wav", "Snare", 0.8, 0.8), pt("Snare 2.wav", "Snare", 0.81, 0.8), pt("Pad.wav", "Synth pad", 0.5, 0.5)]);
+        for level in 1..=2 {
+            let n = names(&map, level);
+            assert_eq!((n[0]["text"].as_str(), n[0]["key"].as_str()), (Some("Kick"), Some("c:Kick")));
+            assert_eq!(n[1]["text"], "Snare");
+            assert_eq!(n.as_array().unwrap().len(), 2);
+        }
     }
 }
