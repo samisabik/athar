@@ -47,7 +47,7 @@ export class Discover {
     this.root = root;
     registerPlayer('discover', () => this.stop());
     /** @type {Source[]} */
-    this.sources = []; this.source = recall(SOURCE_KEY) || 'openverse';
+    this.sources = []; this.source = recall(SOURCE_KEY) || '';
     /** @type {Found[]} */
     this.items = [];
     this.query = ''; this.page = 1; this.more = false; this.seq = 0;

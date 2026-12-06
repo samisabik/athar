@@ -25,8 +25,8 @@ const HOSTS: [&str; 6] = ["openverse.org", "freesound.org", "archive.org", "wiki
 
 pub fn sources(freesound_key: &str) -> Value {
     let mut v = vec![
-        json!({"id": "openverse", "name": "Openverse", "about": "Creative Commons sounds from Freesound, Wikimedia and others"}),
         json!({"id": "archive", "name": "Internet Archive", "about": "Field recordings, old radio, netlabels. Licences vary"}),
+        json!({"id": "openverse", "name": "Openverse", "about": "Creative Commons sounds from Freesound, Wikimedia and others"}),
     ];
     if !freesound_key.trim().is_empty() {
         v.push(json!({"id": "freesound", "name": "Freesound", "about": "The largest sample archive. Uses your own API key from Settings"}));
@@ -38,6 +38,19 @@ pub fn sources(freesound_key: &str) -> Value {
 fn allowed(uri: &Uri) -> bool {
     let host = uri.host().unwrap_or("").to_lowercase();
     uri.scheme_str() == Some("https") && HOSTS.iter().any(|a| host == *a || host.ends_with(&format!(".{a}")))
+}
+
+/// What to say when the archive at `uri` answers 401 or 403.
+fn refused(uri: &Uri) -> String {
+    let host = uri.host().unwrap_or("").to_lowercase();
+    let of = |a: &str| host == a || host.ends_with(&format!(".{a}"));
+    if of("openverse.org") {
+        "Openverse did not accept the request. Choose another archive in Filters".into()
+    } else if of("freesound.org") {
+        "Freesound did not accept the API key. Check it in Settings".into()
+    } else {
+        "The archive did not accept the request".into()
+    }
 }
 
 /// Where a redirect from `from` leads: `location` may be a whole address, one without its
@@ -107,7 +120,7 @@ fn open_from(agent: &ureq::Agent, url: &str, from: u64) -> Result<(ureq::http::R
             continue;
         }
         if status == 401 || status == 403 {
-            return Err("The archive did not accept the request. If this is Freesound, check the API key in Settings".into());
+            return Err(refused(&uri));
         }
         if status >= 400 {
             return Err(format!("The archive answered with an error ({status}). Try again in a moment"));
@@ -464,7 +477,7 @@ pub fn fetch(url: &str, dest: &Path, name: &str, amount: Amount, progress: &dyn 
 
 #[cfg(test)]
 mod tests {
-    use super::{cc, download, redirected, search, waveform, Uri};
+    use super::{cc, download, redirected, refused, search, sources, waveform, Uri};
 
     fn allowed(url: &str) -> bool {
         url.parse::<Uri>().is_ok_and(|u| super::allowed(&u))
@@ -495,6 +508,21 @@ mod tests {
         assert_eq!(to("files/a.mp3").as_deref(), Some("https://archive.org/download/item/files/a.mp3"));
         assert!(!redirected(&from, "http://archive.org/a.mp3").is_some_and(|u| super::allowed(&u)));
         assert!(!redirected(&from, "//evil.com/a.mp3").is_some_and(|u| super::allowed(&u)));
+    }
+
+    #[test]
+    fn a_refusal_names_the_archive_and_what_to_do() {
+        let said = |url: &str| refused(&url.parse::<Uri>().unwrap());
+        assert_eq!(said("https://api.openverse.org/v1/audio/?q=rain"), "Openverse did not accept the request. Choose another archive in Filters");
+        assert_eq!(said("https://freesound.org/apiv2/search/text/?query=rain"), "Freesound did not accept the API key. Check it in Settings");
+        assert_eq!(said("https://ia800.us.archive.org/1/a.mp3"), "The archive did not accept the request");
+    }
+
+    #[test]
+    fn the_internet_archive_is_the_first_archive_listed() {
+        let ids = |key: &str| sources(key).as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(ids(""), ["archive", "openverse"]);
+        assert_eq!(ids("a key"), ["archive", "openverse", "freesound"]);
     }
 
     #[test]

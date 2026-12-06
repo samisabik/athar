@@ -40,7 +40,7 @@ Drag sounds onto named lanes, line them up, set levels and fades, and loop the r
 
 ## Discover new sounds
 
-Search free online archives (Openverse, the Internet Archive, and Freesound with your own key) from inside the app. Open a result to see its files, play one as it arrives, and add it with the plus. A sound you add is downloaded into the project you choose, with its licence and source link saved in its note.
+Search free online archives (the Internet Archive, Openverse, and Freesound with your own key) from inside the app. Open a result to see its files, play one as it arrives, and add it with the plus. A sound you add is downloaded into the project you choose, with its licence and source link saved in its note.
 
 ![Discover showing the files of an Internet Archive recording of ocean sounds](docs/discover.png)
 
