@@ -110,6 +110,19 @@ pub fn reveal(lib: Lib, req: Value) -> Res<Value> {
     Ok(done())
 }
 
+/// Names the library file a drag starting from the page carries to other apps; no path when
+/// the press ends without a drag.
+#[tauri::command(async)]
+pub fn carry_file(lib: Lib, req: Value) -> Res<Value> {
+    let path = req.get("path").and_then(Value::as_str);
+    if let Some(p) = path {
+        lib.known_path(p)?;
+    }
+    #[cfg(target_os = "macos")]
+    crate::drag_out::carry(path.map(str::to_string));
+    Ok(done())
+}
+
 /// Shows a folder of the library in Finder.
 #[tauri::command(async)]
 pub fn reveal_folder(lib: Lib, req: Value) -> Res<Value> {

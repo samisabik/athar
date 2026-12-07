@@ -1,4 +1,4 @@
-import { el, fail, focusable } from './ui.js';
+import { el, fail, focusable, carries } from './ui.js';
 import { lib } from './native.js';
 import { fmtTime } from './time.js';
 import { plural } from './names.js';
@@ -60,7 +60,7 @@ export class ArrBrowser {
     this.count.textContent = empty || (n === LIMIT ? `First ${LIMIT} sounds` : plural(n, 'sound'));
     this.list.replaceChildren(...this.items.map((it) => {
       const add = () => this.onAdd(it);
-      return focusable(el('div', { class: 'arb-row', draggable: 'true', ondblclick: add,
+      return focusable(el('div', { class: 'arb-row', draggable: 'true', ...carries(() => it.path), ondblclick: add,
         ondragstart: (/** @type {DragEvent} */ e) => { this.dragging = it; e.dataTransfer?.setData('text/plain', it.name); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy'; },
         ondragend: () => { this.dragging = null; this.onDragEnd?.(); } },
       previewButton(it),

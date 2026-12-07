@@ -1,6 +1,6 @@
 // Search, the results list, and the Library before any search.
 
-import { $, el, ib, icon, fail, toast, modal, confirmModal, focusable, reduceMotion, typePlaceholder } from './ui.js';
+import { $, el, ib, icon, fail, carries, toast, modal, confirmModal, focusable, reduceMotion, typePlaceholder } from './ui.js';
 import { fmtTime } from './time.js';
 import { lib } from './native.js';
 import { state } from './store.js';
@@ -277,6 +277,8 @@ export function row(it, i, width) {
   const r = el('div', {
     class: 'qitem trow' + (i === state.selected ? ' on' : '') + (isPlaying(it) ? ' playing' : '') + (marked.has(it.path) ? ' marked' : ''),
     'data-i': i, tabindex: i === state.selected ? '0' : '-1', 'data-tip': 'Double-click to edit',
+    draggable: 'true', ...carries(() => it.path),
+    ondragstart: (/** @type {DragEvent} */ e) => { e.dataTransfer?.setData('text/plain', it.name); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy'; },
     onclick: activate, ondblclick: () => openPath(it),
     onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); e.stopPropagation(); activate(); } },
   },

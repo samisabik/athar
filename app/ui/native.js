@@ -29,6 +29,7 @@ export const lib = {
   trash: req('trash'),
   rename: req('rename'),
   reveal: req('reveal'),
+  carryFile: req('carry_file'),
   revealFolder: req('reveal_folder'),
   revealData: () => call('reveal_data'),
   sp404Card: () => call('sp404_card'),
