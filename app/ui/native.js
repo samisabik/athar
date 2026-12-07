@@ -48,7 +48,6 @@ export const lib = {
   discoverSources: () => call('discover_sources'),
   discoverSearch: req('discover_search'),
   discoverWaveform: req('discover_waveform'),
-  discoverFiles: req('discover_files'),
   discoverSave: req('discover_save'),
   arrangement: () => call('arrangement'),
   // Saves render natively and write a new file. `meta` is { dest_dir, name, format, source?,

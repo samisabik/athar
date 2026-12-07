@@ -42,11 +42,6 @@ pub fn discover_waveform(req: Value) -> Value {
     discover::waveform(s(&req, "id"), 48)
 }
 
-#[tauri::command(async)]
-pub fn discover_files(req: Value) -> Res<Value> {
-    discover::files(s(&req, "source"), s(&req, "id"))
-}
-
 /// Where this run fetches previews to. Each file is deleted as soon as it is decoded, and the
 /// folder when the app quits, so nothing a preview fetches stays on disk.
 fn preview_dir() -> PathBuf {

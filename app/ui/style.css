@@ -542,11 +542,9 @@ b, strong, h2, h3 { -webkit-text-stroke: .35px currentColor; }
 @media (prefers-reduced-motion: reduce) { .disc-top { transition: none; } }
 .disc-top .searchbar input { flex: 1; min-width: 0; border: 0 !important; background: transparent !important; box-shadow: none !important; outline: none; padding: 6px 0 !important; font-size: var(--fs); height: 36px !important; }
 .view.idle .disc-top .searchbar input { font-size: calc(var(--fs) * 1.25); }
-.disc-row, .disc-file { display: grid; grid-template-columns: 32px 96px minmax(0, 1fr) 64px 32px; gap: 12px; align-items: center; min-height: 46px; padding: 2px 8px; border-bottom: 1px solid var(--line); cursor: pointer; flex-shrink: 0; font-size: var(--fs-row); }
-.disc-row:hover, .disc-file:hover { background: var(--hover); }
-.disc-row.on { background: var(--soft); }
-.disc-row .qn, .disc-file .qn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.disc-file { grid-template-columns: 32px minmax(0, 1fr) auto 32px; padding-left: 40px; min-height: 40px; font-size: var(--fs); }
+.disc-row { display: grid; grid-template-columns: 32px 96px minmax(0, 1fr) 64px 32px; gap: 12px; align-items: center; min-height: 46px; padding: 2px 8px; border-bottom: 1px solid var(--line); cursor: pointer; flex-shrink: 0; font-size: var(--fs-row); }
+.disc-row:hover { background: var(--hover); }
+.disc-row .qn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .disc-more { align-self: flex-start; margin: 12px 8px; gap: 6px; flex-shrink: 0; }
 #discover .stack { gap: 0; }
 .view.idle .disc-top { padding-top: max(40px, calc(50vh - 200px)); align-items: center; gap: 26px; }

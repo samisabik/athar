@@ -32,12 +32,10 @@ function nextIdea() {
 const HELLOS = ['What have you never heard?', 'Go find something strange.', 'Dig somewhere new.', 'What is out there?', 'Borrow a sound from the world.', 'Somebody recorded this.', 'Find a sound nobody else has.'];
 const PLACEHOLDER = 'Search free sound archives';
 const DEST_KEY = 'athar-discover-project', SOURCE_KEY = 'athar-discover-source';
-const mb = (/** @type {number | undefined} */ n) => n ? `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB` : '';
 
 /** @typedef {{ id: string, name: string }} Source */
-/** A sound an archive found. One without a url holds several recordings, listed by discover_files.
+/** A sound an archive found.
     @typedef {{ id: string | number, title: string, creator?: string, url?: string | null, duration?: number | null, license?: string, via?: string, page?: string, wave?: number[] | null }} Found */
-/** @typedef {{ name: string, url: string, duration?: number | null, size?: number }} FoundFile */
 /** @typedef {import('./search.js').Project} Project */
 /** Search of free online sound archives. A found sound plays from the archive; adding it
     downloads it into a library folder with its licence and origin in the note. */
@@ -51,8 +49,6 @@ export class Discover {
     /** @type {Found[]} */
     this.items = [];
     this.query = ''; this.page = 1; this.more = false; this.seq = 0;
-    /** @type {Map<string | number, FoundFile[] | null>} */
-    this.open = new Map();
     /** @type {Set<string>} */
     this.added = new Set();
     /** @type {Set<string>} */
@@ -159,7 +155,7 @@ export class Discover {
     query = query.trim(); if (!query) return;
     const seq = ++this.seq;
     this.query = query; this.loading = true;
-    if (page === 1) { this.items = []; this.open.clear(); this.stop(); this.cur = 0; }
+    if (page === 1) { this.items = []; this.stop(); this.cur = 0; }
     this.paint();
     try {
       const r = await lib.discoverSearch({ source: this.source, query, page });
@@ -168,19 +164,6 @@ export class Discover {
       this.page = page; this.more = r.more;
     } catch (e) { if (seq === this.seq) fail(e); }
     finally { if (seq === this.seq) { this.loading = false; this.paint(); this.loadOutlines(); } }
-  }
-
-  /** @param {Found} it */
-  async toggleFiles(it) {
-    if (this.open.has(it.id)) { this.open.delete(it.id); return this.paint(); }
-    this.open.set(it.id, null); this.paint();
-    try {
-      const seen = new Set();
-      /** @type {FoundFile[]} */
-      const files = (await lib.discoverFiles({ source: this.source, id: it.id })).filter((/** @type {FoundFile} */ f) => !seen.has(f.url) && seen.add(f.url));
-      if (this.open.has(it.id)) this.open.set(it.id, files);
-    } catch (e) { this.open.delete(it.id); fail(e); }
-    this.paint();
   }
 
   /** Plays `url`, or stops it when it is the one playing. With `at`, a point between 0 and 1 along the sound, it plays from there. @param {string} url @param {number | null} [at] */
@@ -195,7 +178,7 @@ export class Discover {
     this.paint();
     onEnded(id, () => { if (this.voice === id) this.stop(); });
     try {
-      const duration = this.items.find(i => i.url === url)?.duration ?? [...this.open.values()].flat().find(f => f?.url === url)?.duration ?? null;
+      const duration = this.items.find(i => i.url === url)?.duration ?? null;
       const { notice: told } = await invoke('discover_play', { id, url, duration, at });
       if (told) notice(told, 6000);
     } catch (e) {
@@ -226,14 +209,14 @@ export class Discover {
   reset() {
     this.stop(); invoke('discover_stop', { close: true }).catch(() => { });
     this.seq++; this.visible = false; this.stopTyping?.(); this.stopTyping = null;
-    this.query = ''; this.items = []; this.more = false; this.sort = null; this.loading = false; this.page = 1; this.open.clear();
+    this.query = ''; this.items = []; this.more = false; this.sort = null; this.loading = false; this.page = 1;
     this.q.value = '';
     this.paint();
   }
 
-  /** @param {Found} it @param {FoundFile} [file] */
-  async add(it, file) {
-    const url = /** @type {string} */ (file ? file.url : it.url);
+  /** @param {Found} it */
+  async add(it) {
+    const url = /** @type {string} */ (it.url);
     if (this.busy.has(url) || this.added.has(url)) return;
     // Asked every time, with the last project already picked, so Enter repeats the choice.
     const dest = await this.chooseDest();
@@ -242,7 +225,7 @@ export class Discover {
     const src = this.sources.find(s => s.id === this.source)?.name || this.source;
     const note = [`${it.title}${it.creator ? ` by ${it.creator}` : ''}`, it.license, `From ${src}${it.via ? ` (${it.via})` : ''}: ${it.page}`].filter(Boolean).join('. ');
     try {
-      const r = await lib.discoverSave({ url, title: file ? file.name : it.title, project: +dest, note, source: this.source });
+      const r = await lib.discoverSave({ url, title: it.title, project: +dest, note, source: this.source });
       this.added.add(url);
       notice(`Added ${baseOf(r.path)} to ${this.projects.find(p => String(p.id) === dest)?.name || 'the project'}`);
       refreshSide();
@@ -256,11 +239,11 @@ export class Discover {
     this.scope.textContent = this.loading ? 'Searching' : this.items.length ? `${this.items.length}${this.more ? '+' : ''} found for "${this.query}"` : '';
     this.setIdle(!this.items.length && !this.loading && !this.query);
 
-    /** @param {Found} it @param {FoundFile} [file] */
-    const addBtn = (it, file) => {
-      const url = /** @type {string} */ (file ? file.url : it.url);
+    /** @param {Found} it */
+    const addBtn = (it) => {
+      const url = /** @type {string} */ (it.url);
       if (this.added.has(url)) return ib('check', 'Added', () => { }, 'on');
-      const b = ib(this.busy.has(url) ? 'hourglass_top' : 'add', this.busy.has(url) ? 'Downloading' : 'Add to a project', (e) => { e.stopPropagation(); this.add(it, file); });
+      const b = ib(this.busy.has(url) ? 'hourglass_top' : 'add', this.busy.has(url) ? 'Downloading' : 'Add to a project', (e) => { e.stopPropagation(); this.add(it); });
       if (this.busy.has(url)) b.dataset.fetching = url;
       return b;
     };
@@ -274,20 +257,13 @@ export class Discover {
     };
     if (this.items.length) rows.push(el('div', { class: 'disc-row disc-head' }, el('span'), el('span'), head('name', 'name'), head('length', 'duration'), el('span')));
     for (const it of this.shown()) {
-      const multi = !it.url, files = this.open.get(it.id), opened = this.open.has(it.id);
-      const act = multi ? () => this.toggleFiles(it) : () => this.play(/** @type {string} */ (it.url));
-      rows.push(focusable(el('div', { class: 'disc-row' + (opened ? ' on' : '') + (this.shown()[/** @type {number} */ (this.cur)] === it ? ' cur' : ''), onclick: () => { this.cur = this.shown().indexOf(it); act(); }, 'data-tip': multi ? 'Click to see the recordings inside' : null },
-        multi ? ib(opened ? 'expand_more' : 'chevron_right', 'Show the recordings inside', (e) => { e.stopPropagation(); act(); }) : playBtn(/** @type {string} */ (it.url)),
+      const act = () => this.play(/** @type {string} */ (it.url));
+      rows.push(focusable(el('div', { class: 'disc-row' + (this.shown()[/** @type {number} */ (this.cur)] === it ? ' cur' : ''), onclick: () => { this.cur = this.shown().indexOf(it); act(); } },
+        playBtn(/** @type {string} */ (it.url)),
         this.outline(it),
         el('span', { class: 'qn' }, it.title, it.creator ? el('span', { class: 'qsub' }, it.creator) : null),
         el('span', { class: 'tc num' }, it.duration ? fmtTime(it.duration) : ''),
-        multi ? el('span') : addBtn(it)), act));
-      if (!opened) continue;
-      if (!files) rows.push(el('div', { class: 'disc-file muted' }, el('span'), 'Looking inside'));
-      else if (!files.length) rows.push(el('div', { class: 'disc-file muted' }, el('span'), 'No sound files Athar can read in this one'));
-      else for (const f of files) rows.push(el('div', { class: 'disc-file', onclick: () => this.play(f.url) },
-        playBtn(f.url), el('span', { class: 'qn' }, f.name),
-        el('span', { class: 'tc num' }, [f.duration ? fmtTime(f.duration) : '', mb(f.size)].filter(Boolean).join('  ')), addBtn(it, f)));
+        addBtn(it)), act));
     }
     if (!this.items.length && !this.loading && this.query) {
       rows.push(el('div', { class: 'empty' }, el('h3', {}, 'Nothing found'), el('p', { class: 'muted' }, 'Try other words, or another archive.')));
@@ -356,7 +332,7 @@ export class Discover {
       this.paint(); this.list.querySelector('.disc-row.cur')?.scrollIntoView({ block: 'nearest' });
       return true;
     }
-    if (it && k === ' ') { e.preventDefault(); it.url ? this.play(it.url) : this.toggleFiles(it); return true; }
+    if (it && k === ' ' && it.url) { e.preventDefault(); this.play(it.url); return true; }
     if (it && k === 'a' && it.url) { e.preventDefault(); this.add(it); return true; }
     if (e.key === 'Escape' || (e.key === ' ' && this.playingUrl)) { e.preventDefault(); this.stop(); return true; }
     return false;
