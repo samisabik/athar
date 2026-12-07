@@ -4,6 +4,7 @@ use rayon::prelude::*;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use super::asks::{asks, midi_of, Key, TEMPO_WITHIN};
 use super::paths::{basename, is_inside, nfc};
 use super::store::{Item, dot, sub_of};
 use super::{Library, Res};
@@ -16,7 +17,7 @@ const QUERY_KEEP: f32 = 0.15;
 /// How many sounds are listed as like a file, after the file itself.
 pub(super) const SIMILAR_KEEP: usize = 50;
 
-#[derive(serde::Deserialize, Default)]
+#[derive(serde::Deserialize, Default, Clone)]
 pub struct SearchQuery {
     pub query: Option<String>,
     pub similar_to: Option<String>,
@@ -28,6 +29,11 @@ pub struct SearchQuery {
     pub min_rating: Option<i64>,
     pub sort: Option<String>,
     pub limit: Option<i64>,
+    /// The tempo and the key the words of `query` ask for, set by `find`.
+    #[serde(skip)]
+    pub(super) tempo: Option<f64>,
+    #[serde(skip)]
+    pub(super) key: Option<Key>,
 }
 
 impl Library {
@@ -42,15 +48,18 @@ impl Library {
     }
 
     /// What a request finds: the sounds closest to the file `similar_to` after that file, or
-    /// those matching the words of `query`, or all of them, within the request's filters.
+    /// those matching the words of `query`, or all of them, within the request's filters. A
+    /// tempo and a key in the words are filters too, and the rest of the words describe the sound.
     pub fn find(&self, req: &SearchQuery) -> Res<Value> {
         if let Some(p) = req.similar_to.as_deref().filter(|p| !p.is_empty()) {
             let v = self.embedding_of(p).ok_or("That file is not indexed yet")?;
             return self.search(req, Some(v), Some(p), None);
         }
-        match req.query.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
-            Some(q) => self.search(req, Some(self.embed_text(q)?), None, Some(q)),
-            None => self.search(req, None, None, None),
+        let asked = asks(req.query.as_deref().unwrap_or(""));
+        let req = SearchQuery { tempo: asked.tempo, key: asked.key, ..req.clone() };
+        match asked.words.as_str() {
+            "" => self.search(&req, None, None, None),
+            words => self.search(&req, Some(self.embed_text(words)?), None, Some(words)),
         }
     }
 
@@ -127,6 +136,8 @@ impl Library {
                     && q.tag.as_ref().is_none_or(|t| t.is_empty() || c.is_some_and(|c| c.tags.contains(t)))
                     && q.min_rating.is_none_or(|r| r == 0 || c.map(|c| c.rating).unwrap_or(0) >= r)
                     && relevant.as_ref().is_none_or(|r| r[i])
+                    && q.tempo.is_none_or(|t| m.tempo.is_some_and(|have| (have - t).abs() <= TEMPO_WITHIN))
+                    && q.key.is_none_or(|k| k.fits(&basename(&m.path), m.pitch_hz))
             })
             .collect();
         let limit = q.limit.unwrap_or(200).max(0) as usize;
@@ -216,6 +227,6 @@ impl Library {
 fn note_name(hz: Option<f64>) -> Option<String> {
     const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
     let hz = hz.filter(|h| *h > 0.0)?;
-    let midi = (12.0 * (hz / 440.0).log2() + 69.0).round_ties_even() as i64;
+    let midi = midi_of(hz);
     Some(format!("{}{}", NAMES[midi.rem_euclid(12) as usize], midi.div_euclid(12) - 1))
 }

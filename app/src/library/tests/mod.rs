@@ -3,6 +3,7 @@
 //! model, and pass without checking anything where the model has not been built.
 
 mod arrangement;
+mod asks;
 mod backup;
 mod catalog;
 mod export;

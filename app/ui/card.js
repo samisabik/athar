@@ -108,6 +108,8 @@ export function renderCard() {
     el('span', {}, fmtTime(it.duration)),
     el('span', {}, `${it.sr ? (it.sr / 1000) + ' kHz' : ''} ${it.channels === 1 ? 'mono' : 'stereo'}`),
     el('span', {}, extOf(it.name).replace('.', '').toUpperCase()),
+    it.tempo ? el('span', {}, `${Math.round(it.tempo)} bpm`) : null,
+    it.note ? el('span', {}, it.note) : null,
     placeChip(it), originChip(it));
   const cv = el('canvas', { class: 'big', width: 1200, height: 240, 'data-tip': 'Click to play from that point' });
   cv.onclick = (e) => {
