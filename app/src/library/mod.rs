@@ -63,6 +63,24 @@ const NONSENSE: [&str; 5] = ["xq vlorp", "mmbrrt kazoodle", "fhqwhgads", "plinth
 
 const ROOM_TONE: (&str, &str) = ("Room tone", "quiet room tone or background hum");
 
+/// Analysis once gave a tempo to notes, chords and phrases that ring out. It now asks that a
+/// loop still sounds in its last quarter. Sounds analysed before are asked the same of their
+/// stored outline, once: those that die away lose their tempo, unless their name states one.
+fn forget_tempos_of_sounds_that_die_away(db: &Connection) -> Res<()> {
+    const DONE: &str = "tempos_checked";
+    if query_one(db, "SELECT value FROM meta WHERE key=?", [DONE], |r| r.get::<_, String>(0)).is_some() {
+        return Ok(());
+    }
+    let with_tempo: Vec<(String, Vec<u8>)> = query_rows(db, "SELECT path, peaks FROM files WHERE tempo IS NOT NULL AND peaks IS NOT NULL", [], |r| Ok((r.get(0)?, r.get(1)?)));
+    for (path, peaks) in with_tempo {
+        if !athar_core::analysis::name_says_loop(&paths::basename(&path)) && !athar_core::analysis::outline_sounds_to_its_end(&peaks) {
+            db.execute("UPDATE files SET tempo=NULL, is_loop=0 WHERE path=?", [&path]).map_err(|e| e.to_string())?;
+        }
+    }
+    db.execute("INSERT OR REPLACE INTO meta VALUES (?, '1')", [DONE]).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS folders (path TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS files (
@@ -155,6 +173,7 @@ impl Library {
         }
         // An embedding of another length was made by another model: those files are indexed again.
         db.execute("DELETE FROM files WHERE emb IS NOT NULL AND length(emb) != ?", [(EMB_DIM * 4) as i64]).map_err(|e| e.to_string())?;
+        forget_tempos_of_sounds_that_die_away(&db)?;
         let mut store = Store::default();
         for (m, blob) in query_rows(&db, "SELECT * FROM files WHERE emb IS NOT NULL", [], row_meta) {
             store.put(m, emb_of(&blob), None);

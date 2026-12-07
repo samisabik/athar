@@ -3,6 +3,7 @@
 use crate::library::Library;
 use crate::library::index::file_hash;
 use crate::library::paths::nfc;
+use crate::library::search::SearchQuery;
 use serde_json::json;
 use super::{Lab, lab, names, set, stand_in};
 use unicode_normalization::UnicodeNormalization;
@@ -202,4 +203,25 @@ fn an_embedding_from_another_model_is_dropped_on_opening() {
     assert!(again.embedding_of(&a).is_none() && again.embedding_of(&b).is_some());
     again.scan(&l.folder, &l.folder, &stand_in);
     assert!(again.embedding_of(&a).is_some(), "the next scan indexes it again");
+}
+
+#[test]
+fn a_stored_tempo_is_forgotten_once_for_a_sound_that_dies_away() {
+    let l = lab();
+    let (hit, named, groove) = (l.add("stab.wav", 0), l.add("stab 120bpm.wav", 1), l.add("groove.wav", 2));
+    let dying: Vec<u8> = (0..120).map(|i| if i < 40 { 255 - i * 6 } else { 0 }).collect();
+    let steady = vec![200u8; 120];
+    let stored = |path: &str, peaks: &[u8]| l.lib.db().execute("UPDATE files SET tempo=128, is_loop=1, peaks=? WHERE path=?", rusqlite::params![peaks, path]).unwrap();
+    let _ = (stored(&hit, &dying), stored(&named, &dying), stored(&groove, &steady));
+    l.lib.db().execute("DELETE FROM meta WHERE key='tempos_checked'", []).unwrap();
+    let tempos = |lib: &Library| -> Vec<(String, bool)> {
+        let rows = lib.search(&SearchQuery { sort: Some("name".into()), ..Default::default() }, None, None, None).unwrap();
+        rows.as_array().unwrap().iter().map(|r| (r["name"].as_str().unwrap().to_string(), !r["tempo"].is_null() && r["is_loop"] == true)).collect()
+    };
+    let (again, _rx) = Library::create(l.root.join("home"), l.root.join("no model")).unwrap();
+    assert_eq!(tempos(&again), [("groove.wav".into(), true), ("stab 120bpm.wav".into(), true), ("stab.wav".into(), false)]);
+    drop(again);
+    stored(&hit, &dying);
+    let (later, _rx) = Library::create(l.root.join("home"), l.root.join("no model")).unwrap();
+    assert!(tempos(&later).iter().all(|t| t.1), "a tempo found after the check is kept");
 }
