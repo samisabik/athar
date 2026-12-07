@@ -5,6 +5,8 @@
 export const state = {
   query: '', category: null, folder: null, under: null, project: null, tag: null, minRating: null,
   sort: 'score', items: [], selected: -1, projects: [], indexed: -1,
+  /** The sound the list shows sounds like, in place of the words typed. */
+  similar: null,
   currentView: 'sounds',
   /** The sound shown on the card. */
   cardItem: null,

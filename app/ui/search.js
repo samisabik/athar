@@ -23,12 +23,12 @@ import { loadTags, renderCard } from './card.js';
     @typedef {{ query: string, category: string | null, folder: string | null, under: string | null, project: number | null,
       tag: string | null, minRating: number | string | null, sort: string, items: Item[], selected: number, projects: Project[],
       currentView: string, cardItem: Item | null, allTags: { tag: string, count: number }[], libLoop: boolean,
-      indexed: number, playingItem: Item | null }} LibState */
+      indexed: number, playingItem: Item | null, similar: { path: string, name: string } | null }} LibState */
 
 // ---------- search
 let searchSeq = 0;
 const SORTS = ['name', 'duration', 'category', 'rating', 'recorded'];
-const hasQuery = () => !!state.query;
+const hasQuery = () => !!(state.query || state.similar);
 const hasFilter = () => !!(state.folder || state.project || state.category || state.tag || state.minRating);
 
 const RESULTS_LIMIT = 500;
@@ -63,7 +63,7 @@ export async function search() {
   }
   try {
     /** @type {Item[]} */
-    const items = await lib.search({ ...filters(), query: state.query || null });
+    const items = await lib.search({ ...filters(), query: state.query || null, similar_to: state.similar?.path || null });
     if (seq !== searchSeq) return;
     const keep = items.findIndex(x => x.path === state.cardItem?.path);
     state.items = items;
@@ -75,12 +75,13 @@ export async function search() {
 export function scopeText() {
   const n = state.items.length;
   if (!n) return '';
-  return plural(n, 'sound') + (state.query ? ` · like "${state.query}"` : '');
+  return plural(n, 'sound') + (state.similar ? '' : state.query ? ` · like "${state.query}"` : '');
 }
 
 function renderChips() {
   const box = $('#chips'); box.innerHTML = '';
   const chips = /** @type {[string, string, () => Promise<void> | undefined][]} */ ([
+    state.similar && ['graphic_eq', state.similar.name, () => { state.similar = null; }],
     state.folder && ['folder', baseOf(state.folder), () => { state.folder = null; state.under = null; return loadFolders(); }],
     state.category && ['category', state.category, () => { state.category = null; return loadCats(); }],
     state.tag && ['sell', state.tag, () => { state.tag = null; $('#tagFilter').value = ''; }],
@@ -128,6 +129,7 @@ function render() {
   renderList();
   if (state.items.length) select(Math.max(0, state.selected), { scroll: false });
   else { state.cardItem = null; renderCard(); }
+  $('#card .similar')?.classList.toggle('on', !!state.similar && state.similar.path === state.cardItem?.path);
 }
 
 export function renderList() {
@@ -308,6 +310,14 @@ function tableHead() {
     return focusable(el('span', { class: 'th sortable' + (on ? ' on' : ''), role: 'button', 'data-sort': key, onclick: sort, 'data-tip': tip }, label), sort);
   };
   return el('div', { class: 'trow thead' }, el('span'), col('name', 'name'), col('tags'), col('type', 'category'), col('length', 'duration'), col('recorded', 'recorded'), col('rating', 'rating'));
+}
+
+// Lists the sounds closest to `it`, or goes back to the words typed when it already does.
+/** @param {Item} it */
+export function toggleSimilar(it) {
+  state.similar = state.similar?.path === it.path ? null : { path: it.path, name: it.name };
+  if (state.similar) state.sort = 'score';
+  search();
 }
 
 /** @param {number} i */

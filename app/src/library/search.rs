@@ -13,6 +13,9 @@ const QUERY_FOUND: f32 = 0.25;
 
 const QUERY_KEEP: f32 = 0.15;
 
+/// How many sounds are listed as like a file, after the file itself.
+pub(super) const SIMILAR_KEEP: usize = 50;
+
 #[derive(serde::Deserialize, Default)]
 pub struct SearchQuery {
     pub query: Option<String>,
@@ -38,7 +41,22 @@ impl Library {
         clap.embed_texts(&[words]).map(|mut v| v.remove(0)).map_err(|e| e.to_string())
     }
 
-    pub fn search(&self, q: &SearchQuery, vec: Option<Vec<f32>>, exclude: Option<&str>, words: Option<&str>) -> Res<Value> {
+    /// What a request finds: the sounds closest to the file `similar_to` after that file, or
+    /// those matching the words of `query`, or all of them, within the request's filters.
+    pub fn find(&self, req: &SearchQuery) -> Res<Value> {
+        if let Some(p) = req.similar_to.as_deref().filter(|p| !p.is_empty()) {
+            let v = self.embedding_of(p).ok_or("That file is not indexed yet")?;
+            return self.search(req, Some(v), Some(p), None);
+        }
+        match req.query.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
+            Some(q) => self.search(req, Some(self.embed_text(q)?), None, Some(q)),
+            None => self.search(req, None, None, None),
+        }
+    }
+
+    /// `like` names the file the vector `vec` belongs to: that file is listed first, followed
+    /// by the SIMILAR_KEEP sounds closest to it.
+    pub fn search(&self, q: &SearchQuery, vec: Option<Vec<f32>>, like: Option<&str>, words: Option<&str>) -> Res<Value> {
         let catalog = self.catalog_all();
         let names = self.category_names();
         let members: Option<HashSet<String>> = q.project.map(|pid| self.project_paths(pid));
@@ -108,15 +126,19 @@ impl Library {
                     && members.as_ref().is_none_or(|ms| ms.contains(&m.path))
                     && q.tag.as_ref().is_none_or(|t| t.is_empty() || c.is_some_and(|c| c.tags.contains(t)))
                     && q.min_rating.is_none_or(|r| r == 0 || c.map(|c| c.rating).unwrap_or(0) >= r)
-                    && exclude.is_none_or(|e| m.path != e)
                     && relevant.as_ref().is_none_or(|r| r[i])
             })
             .collect();
         let limit = q.limit.unwrap_or(200).max(0) as usize;
         let name_of = |i: usize| basename(&store.items[i].meta.path).to_lowercase();
+        let is_like = |i: usize| like.is_some_and(|p| store.items[i].meta.path == p);
+        if like.is_some() {
+            idx.sort_by(|&a, &b| is_like(b).cmp(&is_like(a)).then(scores[b].total_cmp(&scores[a])));
+            idx.truncate(SIMILAR_KEEP + 1);
+        }
         match sort.as_str() {
             "project" => idx.sort_by_cached_key(|&i| (order.get(&store.items[i].meta.path).copied().unwrap_or(usize::MAX), name_of(i))),
-            "score" if vec.is_some() => idx.sort_by(|&a, &b| scores[b].total_cmp(&scores[a])),
+            "score" if vec.is_some() => idx.sort_by(|&a, &b| is_like(b).cmp(&is_like(a)).then(scores[b].total_cmp(&scores[a]))),
             "rating" => idx.sort_by_cached_key(|&i| std::cmp::Reverse(catalog.get(&store.items[i].meta.path).map(|c| c.rating).unwrap_or(0))),
             "recorded" => idx.sort_by_cached_key(|&i| {
                 let d: String = store.items[i].meta.recorded.as_deref().unwrap_or("").chars().filter(|c| c.is_ascii_digit()).collect();

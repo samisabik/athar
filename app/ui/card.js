@@ -10,7 +10,7 @@ import { placeChip, originChip } from './places.js';
 import { player, isPlaying, togglePreview, stopPreview, setPreviewLoop, onPreviewChange } from './preview.js';
 import { openPath } from './editing.js';
 import { loadCats, loadFolders, loadProjects, refreshSideSoon } from './sidebar.js';
-import { removeFromProject, renderList, row, scopeText, search, select } from './search.js';
+import { removeFromProject, renderList, row, scopeText, search, select, toggleSimilar } from './search.js';
 
 /** @typedef {import('./search.js').Item} Item */
 
@@ -191,6 +191,7 @@ export function renderCard() {
     ib('repeat', 'Loop', () => { setPreviewLoop(!state.libLoop); renderCardPlayState(); }, 'toggle lloop' + (state.libLoop ? ' on' : '')),
     proj,
     el('span', { class: 'spacer' }),
+    ib('graphic_eq', 'Similar sounds', () => toggleSimilar(it), 'toggle similar' + (state.similar?.path === it.path ? ' on' : '')),
     state.project ? ib('playlist_remove', 'Remove from this project', () => removeFromProject(it)) : null,
     ib('folder_open', 'Show in Finder', () => lib.reveal({ path: it.path }).catch(fail)),
     ib('delete', 'Delete file (Backspace)', () => trashSound(it)),

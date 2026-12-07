@@ -34,6 +34,7 @@ const QUERY_PAUSE_MS = 400;
 function runQuery() {
   clearTimeout(queryTimer);
   state.query = $('#q').value.trim();
+  state.similar = null;
   if (state.query) state.sort = 'score';
   search();
 }
