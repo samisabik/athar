@@ -21,12 +21,15 @@ const ANSWER: Duration = Duration::from_secs(20);
 /// How long a file may take to arrive once it has started: enough for MAX_BYTES on a slow line.
 const FILE_BODY: Duration = Duration::from_secs(30 * 60);
 const AUDIO_EXTS: [&str; 7] = ["wav", "aif", "aiff", "flac", "mp3", "ogg", "m4a"];
-const HOSTS: [&str; 6] = ["openverse.org", "freesound.org", "archive.org", "wikimedia.org", "jamendo.com", "ccmixter.org"];
+const HOSTS: [&str; 3] = ["openverse.org", "freesound.org", "wikimedia.org"];
+
+/// The Openverse source left out of searches: Jamendo holds whole music tracks, and Discover
+/// is for samples.
+const NOT_SAMPLES: &str = "jamendo";
 
 pub fn sources(freesound_key: &str) -> Value {
     let mut v = vec![
-        json!({"id": "archive", "name": "Internet Archive", "about": "Field recordings, old radio, netlabels. Licences vary"}),
-        json!({"id": "openverse", "name": "Openverse", "about": "Creative Commons sounds from Freesound, Wikimedia and others"}),
+        json!({"id": "openverse", "name": "Openverse", "about": "Creative Commons sounds from Freesound and Wikimedia Commons"}),
     ];
     if !freesound_key.trim().is_empty() {
         v.push(json!({"id": "freesound", "name": "Freesound", "about": "The largest sample archive. Uses your own API key from Settings"}));
@@ -45,7 +48,7 @@ fn refused(uri: &Uri) -> String {
     let host = uri.host().unwrap_or("").to_lowercase();
     let of = |a: &str| host == a || host.ends_with(&format!(".{a}"));
     if of("openverse.org") {
-        "Openverse did not accept the request. Choose another archive in Filters".into()
+        "Openverse refused the request, which a VPN can cause. Try without it".into()
     } else if of("freesound.org") {
         "Freesound did not accept the API key. Check it in Settings".into()
     } else {
@@ -147,14 +150,6 @@ fn cc(url: &str) -> String {
     }
 }
 
-fn first(v: &Value) -> String {
-    match v {
-        Value::Array(a) => a.first().and_then(|x| x.as_str()).unwrap_or("").into(),
-        Value::String(s) => s.clone(),
-        _ => String::new(),
-    }
-}
-
 /// A sound an archive lists, as the page shows it.
 #[derive(Serialize)]
 struct Found {
@@ -167,7 +162,7 @@ struct Found {
     license_url: String,
     /// The sound's own page at the archive.
     page: String,
-    /// The file to fetch; empty for an Internet Archive item, whose files are listed by `files`.
+    /// The file to fetch.
     url: String,
     /// The collection Openverse found it in.
     via: String,
@@ -193,7 +188,6 @@ pub fn search(source: &str, q: &str, page: u64, key: &str) -> Result<Value, Stri
     let page = page.max(1);
     let (items, more) = match source {
         "openverse" => search_openverse(q, page)?,
-        "archive" => search_archive(q, page)?,
         "freesound" => search_freesound(q, page, key.trim())?,
         _ => return Err("Unknown archive".into()),
     };
@@ -201,7 +195,7 @@ pub fn search(source: &str, q: &str, page: u64, key: &str) -> Result<Value, Stri
 }
 
 fn search_openverse(q: String, page: u64) -> Result<(Vec<Found>, bool), String> {
-    let d = get_json(&format!("https://api.openverse.org/v1/audio/?{}", query(&[("q", q), ("page", page.to_string()), ("page_size", PAGE.to_string())])))?;
+    let d = get_json(&format!("https://api.openverse.org/v1/audio/?{}", query(&[("q", q), ("page", page.to_string()), ("page_size", PAGE.to_string()), ("excluded_source", NOT_SAMPLES.into())])))?;
     let items = rows(&d["results"])
         .map(|r| {
             let lic = r["license"].as_str().unwrap_or("");
@@ -224,42 +218,6 @@ fn search_openverse(q: String, page: u64) -> Result<(Vec<Found>, bool), String> 
         })
         .collect();
     Ok((items, page < d["page_count"].as_u64().unwrap_or(0)))
-}
-
-fn search_archive(q: String, page: u64) -> Result<(Vec<Found>, bool), String> {
-    let d = get_json(&format!(
-        "https://archive.org/advancedsearch.php?{}",
-        query(&[
-            ("q", format!("({q}) AND mediatype:audio AND NOT collection:podcasts")),
-            ("rows", PAGE.to_string()),
-            ("page", page.to_string()),
-            ("output", "json".into()),
-            ("fl[]", "identifier".into()),
-            ("fl[]", "title".into()),
-            ("fl[]", "creator".into()),
-            ("fl[]", "licenseurl".into()),
-            ("sort[]", "downloads desc".into()),
-        ])
-    ))?;
-    let resp = &d["response"];
-    let items = rows(&resp["docs"])
-        .map(|r| {
-            let id = text(&r["identifier"]);
-            let license_url = first(&r["licenseurl"]);
-            Found {
-                title: Some(first(&r["title"])).filter(|t| !t.is_empty()).unwrap_or_else(|| id.clone()),
-                creator: first(&r["creator"]),
-                duration: None,
-                license: licence_or_unstated(&license_url),
-                license_url,
-                page: format!("https://archive.org/details/{}", enc(&id)),
-                url: String::new(),
-                via: String::new(),
-                id,
-            }
-        })
-        .collect();
-    Ok((items, page * PAGE < resp["numFound"].as_u64().unwrap_or(0)))
 }
 
 fn search_freesound(q: String, page: u64, key: &str) -> Result<(Vec<Found>, bool), String> {
@@ -312,40 +270,6 @@ pub fn waveform(id: &str, bars: usize) -> Value {
             })
             .collect(),
     )
-}
-
-fn seconds(v: &Value) -> Option<f64> {
-    match v {
-        Value::String(s) if s.contains(':') => s.split(':').try_fold(0.0, |acc, p| p.parse::<f64>().ok().map(|x| acc * 60.0 + x)),
-        Value::String(s) => s.parse().ok(),
-        Value::Number(n) => n.as_f64(),
-        _ => None,
-    }
-}
-
-/// The audio files inside an Internet Archive item.
-pub fn files(source: &str, id: &str) -> Result<Value, String> {
-    if source != "archive" {
-        return Err("Unknown archive".into());
-    }
-    let d = get_json(&format!("https://archive.org/metadata/{}/files", enc(id)))?;
-    let is_audio = |f: &&Value| {
-        let n = f["name"].as_str().unwrap_or("").to_lowercase();
-        AUDIO_EXTS.iter().any(|e| n.ends_with(&format!(".{e}")))
-    };
-    let audio: Vec<&Value> = rows(&d["result"]).filter(is_audio).collect();
-    let own: Vec<&Value> = audio.iter().copied().filter(|f| f["source"] == "original").collect();
-    let pick = if own.is_empty() { audio } else { own };
-    Ok(Value::Array(
-        pick.iter()
-            .take(200)
-            .map(|f| {
-                let name = f["name"].as_str().unwrap_or("");
-                json!({"name": name, "url": format!("https://archive.org/download/{}/{}", enc(id), name.split('/').map(enc).collect::<Vec<_>>().join("/")),
-                       "size": f["size"].as_str().and_then(|s| s.parse::<u64>().ok()), "duration": seconds(&f["length"])})
-            })
-            .collect(),
-    ))
 }
 
 /// How much of a file to fetch.
@@ -486,43 +410,43 @@ mod tests {
     #[test]
     fn only_archives_are_allowed() {
         assert!(allowed("https://api.openverse.org/v1/audio/"));
-        assert!(allowed("https://ia800.us.archive.org/x.mp3"));
-        assert!(allowed("HTTPS://Archive.ORG/x.mp3"));
-        assert!(!allowed("http://archive.org/x"));
-        assert!(!allowed("https://archive.org.evil.com/x"));
+        assert!(allowed("https://upload.wikimedia.org/x.mp3"));
+        assert!(allowed("HTTPS://Upload.Wikimedia.ORG/x.mp3"));
+        assert!(!allowed("http://wikimedia.org/x"));
+        assert!(!allowed("https://wikimedia.org.evil.com/x"));
         assert!(!allowed("https://192.168.1.1/"));
-        assert!(!allowed("https://evil.com@archive.org.evil.com/"));
-        assert!(!allowed("https://evil.com/archive.org"));
-        assert!(!allowed("https://evil.com#@archive.org/"));
-        assert!(!allowed("https://evil.com\\@archive.org/"));
-        assert!(!allowed("archive.org/x"));
+        assert!(!allowed("https://evil.com@wikimedia.org.evil.com/"));
+        assert!(!allowed("https://evil.com/wikimedia.org"));
+        assert!(!allowed("https://evil.com#@wikimedia.org/"));
+        assert!(!allowed("https://evil.com\\@wikimedia.org/"));
+        assert!(!allowed("wikimedia.org/x"));
     }
 
     #[test]
     fn a_redirect_is_followed_in_each_of_its_forms() {
-        let from: Uri = "https://archive.org/download/item/a.mp3?x=1".parse().unwrap();
+        let from: Uri = "https://wikimedia.org/download/item/a.mp3?x=1".parse().unwrap();
         let to = |loc: &str| redirected(&from, loc).map(|u| u.to_string());
-        assert_eq!(to("https://ia800.us.archive.org/1/a.mp3").as_deref(), Some("https://ia800.us.archive.org/1/a.mp3"));
-        assert_eq!(to("//ia800.us.archive.org/1/a.mp3").as_deref(), Some("https://ia800.us.archive.org/1/a.mp3"));
-        assert_eq!(to("/1/a.mp3").as_deref(), Some("https://archive.org/1/a.mp3"));
-        assert_eq!(to("files/a.mp3").as_deref(), Some("https://archive.org/download/item/files/a.mp3"));
-        assert!(!redirected(&from, "http://archive.org/a.mp3").is_some_and(|u| super::allowed(&u)));
+        assert_eq!(to("https://upload.wikimedia.org/1/a.mp3").as_deref(), Some("https://upload.wikimedia.org/1/a.mp3"));
+        assert_eq!(to("//upload.wikimedia.org/1/a.mp3").as_deref(), Some("https://upload.wikimedia.org/1/a.mp3"));
+        assert_eq!(to("/1/a.mp3").as_deref(), Some("https://wikimedia.org/1/a.mp3"));
+        assert_eq!(to("files/a.mp3").as_deref(), Some("https://wikimedia.org/download/item/files/a.mp3"));
+        assert!(!redirected(&from, "http://wikimedia.org/a.mp3").is_some_and(|u| super::allowed(&u)));
         assert!(!redirected(&from, "//evil.com/a.mp3").is_some_and(|u| super::allowed(&u)));
     }
 
     #[test]
     fn a_refusal_names_the_archive_and_what_to_do() {
         let said = |url: &str| refused(&url.parse::<Uri>().unwrap());
-        assert_eq!(said("https://api.openverse.org/v1/audio/?q=rain"), "Openverse did not accept the request. Choose another archive in Filters");
+        assert_eq!(said("https://api.openverse.org/v1/audio/?q=rain"), "Openverse refused the request, which a VPN can cause. Try without it");
         assert_eq!(said("https://freesound.org/apiv2/search/text/?query=rain"), "Freesound did not accept the API key. Check it in Settings");
-        assert_eq!(said("https://ia800.us.archive.org/1/a.mp3"), "The archive did not accept the request");
+        assert_eq!(said("https://upload.wikimedia.org/1/a.mp3"), "The archive did not accept the request");
     }
 
     #[test]
-    fn the_internet_archive_is_the_first_archive_listed() {
+    fn freesound_is_listed_once_it_has_a_key() {
         let ids = |key: &str| sources(key).as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
-        assert_eq!(ids(""), ["archive", "openverse"]);
-        assert_eq!(ids("a key"), ["archive", "openverse", "freesound"]);
+        assert_eq!(ids(""), ["openverse"]);
+        assert_eq!(ids("a key"), ["openverse", "freesound"]);
     }
 
     #[test]

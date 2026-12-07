@@ -14,7 +14,7 @@ Type "deep punchy kick", "rain on a window" or "warm pad" and Athar ranks your w
 
 Add a tempo or a key to the words, as in "drum loop at 120 bpm" or "bass in G", and the list keeps the sounds at that tempo or in that key.
 
-The sound you pick opens in a card above the list, with its outline, tags, a note and a rating. From the card, one button lists the 50 sounds closest to that sound. Tags and ratings show in every row, so the kicks you marked last year are easy to spot.
+The sound you pick opens in a card above the list, with its outline, tags, a note and a rating. From the card, one button lists the 50 sounds closest to that sound. Drag a sound from the list into your DAW or Finder and it arrives as its file. Tags and ratings show in every row, so the kicks you marked last year are easy to spot.
 
 ![A search for "deep punchy kick" with the best match open in its card](docs/search.png)
 
@@ -42,9 +42,9 @@ Drag sounds onto named lanes, line them up, set levels and fades, and loop the r
 
 ## Discover new sounds
 
-Search free online archives (the Internet Archive, Openverse, and Freesound with your own key) from inside the app. Open a result to see its files, play one as it arrives, and add it with the plus. A sound you add is downloaded into the project you choose, with its licence and source link saved in its note.
+Search Creative Commons samples from inside the app: Openverse, which lists sounds from Freesound and Wikimedia Commons, and Freesound itself with your own key. Play a result as it arrives, and add it with the plus. A sound you add is downloaded into the project you choose, with its licence and source link saved in its note.
 
-![Discover showing the files of an Internet Archive recording of ocean sounds](docs/discover.png)
+![Discover listing kick drum samples found on Openverse](docs/discover.png)
 
 ## Build a kit for your sampler
 
