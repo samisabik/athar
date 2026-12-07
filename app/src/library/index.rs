@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use super::paths::{basename, is_audio, is_inside, mtime_of};
-use super::store::{Meta, emb_blob};
+use super::store::{Meta, emb_blob, words_of};
 use super::{Embed, Library, Res, has_row, now, query_one, query_rows, report};
 
 const BATCH: usize = 32;
@@ -155,7 +155,7 @@ impl Library {
             if let Some(old) = moved_from {
                 self.move_in_arrangement(&old, &meta.path);
             }
-            let cat = self.category_of(&emb);
+            let cat = self.category_of(&emb, &words_of(&meta.path, &meta.folder));
             self.store.write().unwrap().put(meta, emb, cat);
         }
         let mut s = self.store.write().unwrap();

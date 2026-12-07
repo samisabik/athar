@@ -212,7 +212,11 @@ impl Library {
             }
         };
         self.move_in_arrangement(path, &new);
-        self.store.write().unwrap().rename(path, &new, &folder);
+        let mut s = self.store.write().unwrap();
+        s.rename(path, &new, &folder);
+        if let Some(&i) = s.pos.get(&new) {
+            s.items[i].cat = self.category_of(&s.items[i].emb, &s.items[i].words);
+        }
         Ok(new)
     }
 }

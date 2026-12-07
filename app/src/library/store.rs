@@ -96,7 +96,7 @@ pub(super) fn sub_of(path: &str, folder: &str) -> String {
     dir.get(f.len() + 1..).unwrap_or("").to_string()
 }
 
-fn words_of(path: &str, folder: &str) -> String {
+pub(super) fn words_of(path: &str, folder: &str) -> String {
     nfc(&format!("{} {}", basename(path), sub_of(path, folder)).to_lowercase())
 }
 
