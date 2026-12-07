@@ -402,6 +402,34 @@ fn loop_tempo(env: &[f64], duration: f64) -> Option<f64> {
     Some((implied * 100.0).round() / 100.0)
 }
 
+/// The least share of a loop's energy that its last quarter holds.
+const LOOP_TAIL: f64 = 0.005;
+
+/// Whether the last quarter of `v` holds a loop's share of its energy.
+fn tail_holds<T: Copy + Into<f64>>(v: &[T]) -> bool {
+    let energy = |part: &[T]| part.iter().map(|&x| x.into() * x.into()).sum::<f64>();
+    let all = energy(v);
+    all > 0.0 && energy(&v[v.len() * 3 / 4..]) >= LOOP_TAIL * all
+}
+
+/// Whether the sound is still going in its last quarter. A loop is, being cut to play round;
+/// a note, a chord or a phrase that rings out has all but nothing there, whatever pulse its
+/// attack and decay happen to show.
+fn sounds_to_its_end(y: &[f32]) -> bool {
+    tail_holds(y)
+}
+
+/// The same question asked of a stored outline (see `peaks`), for sounds analysed before the
+/// question was part of analysis.
+pub fn outline_sounds_to_its_end(peaks: &[u8]) -> bool {
+    tail_holds(peaks)
+}
+
+/// Whether a name states a tempo or says "loop", which analysis takes at its word.
+pub fn name_says_loop(name: &str) -> bool {
+    name_bpm(name).is_some() || name.to_lowercase().contains("loop")
+}
+
 /// The descriptors of one file. `y48` is its first ANALYSIS_SECONDS at 48 kHz mono, `duration`
 /// its whole length in seconds; `name` can state a tempo ("... 120bpm") or say "loop".
 pub fn analyze(y48: &[f32], duration: f64, name: &str) -> Result<Analysis, Error> {
@@ -414,7 +442,7 @@ pub fn analyze(y48: &[f32], duration: f64, name: &str) -> Result<Analysis, Error
     let env = onset_strength(&mags);
     let onsets = count_onsets(&env);
 
-    let rhythmic = duration >= 1.5 && onsets >= 4 && env.iter().any(|&v| v != 0.0);
+    let rhythmic = duration >= 1.5 && onsets >= 4 && env.iter().any(|&v| v != 0.0) && sounds_to_its_end(y48);
     let from_length = if rhythmic { loop_tempo(&env, duration) } else { None };
     // A tempo in the name wins over the detected one, and the word "loop" is taken at its word.
     let (tempo, is_loop) = match name_bpm(name) {
@@ -480,6 +508,32 @@ mod tests {
         assert_eq!(median(&[3.0]), Some(3.0));
         assert_eq!(median(&[1.0, 2.0, 10.0]), Some(2.0));
         assert_eq!(median(&[1.0, 2.0, 4.0, 10.0]), Some(3.0));
+    }
+
+    /// Four seconds with a short burst of noise at each of `times`, in seconds.
+    fn bursts(times: &[f64]) -> Vec<f32> {
+        let mut y = vec![0f32; 4 * 48_000];
+        let mut seed = 0x2545_F491_4F6C_DD1Du64;
+        for t in times {
+            let at = (t * 48_000.0) as usize;
+            for k in 0..2400 {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                y[at + k] = ((seed >> 40) as f32 / (1u64 << 23) as f32 - 1.0) * 0.8 * (1.0 - k as f32 / 2400.0);
+            }
+        }
+        y
+    }
+
+    #[test]
+    fn a_loop_sounds_to_its_end_and_a_hit_that_dies_away_is_not_one() {
+        let beats: Vec<f64> = (0..8).map(|k| k as f64 * 0.5).collect();
+        let a = analyze(&bursts(&beats), 4.0, "drums.wav").unwrap();
+        assert_eq!((a.tempo, a.is_loop), (Some(120.0), true));
+        // The first six of those hits and then nothing: a phrase that dies away, not a loop.
+        let a = analyze(&bursts(&beats[..6]), 4.0, "phrase.wav").unwrap();
+        assert_eq!((a.tempo, a.is_loop), (None, false));
     }
 
     #[test]
