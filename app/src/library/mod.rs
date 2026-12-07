@@ -7,6 +7,7 @@ mod catalog;
 mod export;
 mod files;
 mod index;
+mod kinds;
 mod map;
 mod paths;
 mod projects;
@@ -26,7 +27,7 @@ use paths::data_dir;
 use rayon::prelude::*;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
-use store::{dot, emb_of, row_meta, Store, EMB_DIM};
+use store::{emb_of, row_meta, Store, EMB_DIM};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -38,13 +39,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub type Res<T> = Result<T, String>;
 
 const CATEGORIES: [(&str, &str); 41] = [
-    ("Kick", "a kick drum hit"), ("Snare", "a snare drum hit"), ("Clap", "a hand clap drum sample"),
-    ("Hi-hat", "a hi-hat cymbal"), ("Cymbal", "a crash or ride cymbal"), ("Tom", "a tom drum hit"),
-    ("Percussion", "a percussion hit such as shaker, conga or rim"), ("Drum loop", "a drum loop with a beat"),
+    ("Kick", "kick drum"), ("Snare", "snare drum"), ("Clap", "hand clap"),
+    ("Hi-hat", "hi-hat"), ("Cymbal", "a crash or ride cymbal"), ("Tom", "a tom drum hit"),
+    ("Percussion", "a shaker, tambourine, conga or bongo"), ("Drum loop", "a drum loop with a beat"),
     ("Bass", "a bass synth or bass guitar"), ("808", "an 808 sub bass"), ("Synth lead", "a synth lead melody"),
     ("Synth pad", "an ambient synth pad"), ("Pluck", "a plucked synth note"), ("Chord", "a chord stab"),
     ("Keys", "piano or electric piano"), ("Guitar", "an electric or acoustic guitar"), ("Strings", "orchestral strings"),
-    ("Brass", "brass instruments"), ("Vocal", "a human voice singing or speaking"), ("FX", "a sound effect"),
+    ("Brass", "brass instruments"), ("Vocal", "vocals"), ("FX", "a sound effect"),
     ("Riser", "a riser or sweep building up"), ("Impact", "a cinematic impact or boom"),
     ("Texture", "an atmospheric drone or texture"), ("Foley", "a foley sound of everyday objects"),
     ("Birds", "birds singing or calling"), ("Insects", "insects buzzing or crickets chirping"),
@@ -245,14 +246,14 @@ impl Library {
         s.folder = None;
     }
 
-    fn category_of(&self, emb: &[f32]) -> Option<usize> {
+    fn category_of(&self, emb: &[f32], words: &str) -> Option<usize> {
         let (_, m) = self.categories.get()?;
-        m.iter().enumerate().map(|(i, c)| (i, dot(emb, c))).max_by(|a, b| a.1.total_cmp(&b.1)).map(|best| best.0)
+        kinds::kind_of(m, emb, words)
     }
 
     fn assign_categories(&self) {
         let mut s = self.store.write().unwrap();
-        let cats: Vec<_> = s.items.par_iter().map(|it| self.category_of(&it.emb)).collect();
+        let cats: Vec<_> = s.items.par_iter().map(|it| self.category_of(&it.emb, &it.words)).collect();
         for (it, c) in s.items.iter_mut().zip(cats) {
             it.cat = c;
         }

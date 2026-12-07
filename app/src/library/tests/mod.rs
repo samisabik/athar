@@ -7,6 +7,7 @@ mod backup;
 mod catalog;
 mod export;
 mod index;
+mod kinds;
 mod model;
 mod other_modules;
 mod paths;
