@@ -41,7 +41,7 @@ pub type Res<T> = Result<T, String>;
 const CATEGORIES: [(&str, &str); 41] = [
     ("Kick", "kick drum"), ("Snare", "snare drum"), ("Clap", "hand clap"),
     ("Hi-hat", "hi-hat"), ("Cymbal", "a crash or ride cymbal"), ("Tom", "a tom drum hit"),
-    ("Percussion", "a shaker, tambourine, conga or bongo"), ("Drum loop", "a drum loop with a beat"),
+    ("Percussion", "hand percussion such as shaker, tambourine, conga or bongo"), ("Drum loop", "a drum loop with a beat"),
     ("Bass", "a bass synth or bass guitar"), ("808", "an 808 sub bass"), ("Synth lead", "a synth lead melody"),
     ("Synth pad", "an ambient synth pad"), ("Pluck", "a plucked synth note"), ("Chord", "a chord stab"),
     ("Keys", "piano or electric piano"), ("Guitar", "an electric or acoustic guitar"), ("Strings", "orchestral strings"),
