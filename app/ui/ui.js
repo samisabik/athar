@@ -1,6 +1,6 @@
 // The window's shared pieces: the message bar, building elements, and dialogs.
 
-import { app } from './native.js';
+import { app, lib } from './native.js';
 
 /** An element of the page that is always there, by its selector. @param {string} s @returns {any} */
 export const $ = (s) => document.querySelector(s);
@@ -52,6 +52,14 @@ export function el(tag, attrs = {}, ...kids) {
   for (const k of kids.flat()) if (k != null && k !== false) n.append(typeof k === 'object' ? k : document.createTextNode(String(k)));
   return n;
 }
+
+// Attributes for an element whose drag carries the file at `path()` into other apps: the
+// press names the file, and a press that ends without a drag takes it back.
+/** @param {() => string | null | undefined} path */
+export const carries = (path) => ({
+  onpointerdown: () => { const p = path(); if (p) lib.carryFile({ path: p }).catch(fail); },
+  onpointerup: () => { lib.carryFile({}).catch(fail); },
+});
 
 export const icon = (/** @type {string} */ name) => el('span', { class: 'i' }, name);
 /** An icon button. @param {string} name @param {string} tip @param {(e: MouseEvent) => void} onclick */

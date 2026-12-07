@@ -1,6 +1,6 @@
 // The Library's folders, the kinds of sound, and the projects with their sounds and pads.
 
-import { $, el, ib, icon, fail, notice, modal, confirmModal, focusable, pickFolder, remember, recall } from './ui.js';
+import { $, el, ib, icon, fail, carries, notice, modal, confirmModal, focusable, pickFolder, remember, recall } from './ui.js';
 import { fmtTime } from './time.js';
 import { lib } from './native.js';
 import { state } from './store.js';
@@ -237,7 +237,7 @@ async function moveInProject(p, items, from, to, after) {
 /** @param {Project} p @param {Item} it @param {Item[]} [items] */
 function projectRow(p, it, items = []) {
   const over = (/** @type {DragEvent} */ e) => { const r = /** @type {HTMLElement} */ (e.currentTarget).getBoundingClientRect(); return e.clientY > r.top + r.height / 2; };
-  return focusable(el('div', { class: 'prow', draggable: 'true', ondblclick: () => openPath(it), 'data-tip': 'Double-click to edit. Drag to reorder.',
+  return focusable(el('div', { class: 'prow', draggable: 'true', ...carries(() => it.path), ondblclick: () => openPath(it), 'data-tip': 'Double-click to edit. Drag to reorder.',
     ondragstart: (/** @type {DragEvent} */ e) => { dragPath = it.path; e.dataTransfer?.setData('text/plain', it.name); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'; },
     ondragend: () => { dragPath = null; document.querySelectorAll('.prow.drop-before, .prow.drop-after').forEach(n => n.classList.remove('drop-before', 'drop-after')); },
     ondragover: (/** @type {DragEvent} */ e) => {
@@ -298,6 +298,7 @@ function padsArea(p, items, pads) {
     const it = byPad.get(n);
     const c = el('div', {
       class: 'pad' + (it ? '' : ' empty') + (isPlaying(it) ? ' playing' : ''), draggable: it ? 'true' : 'false',
+      ...carries(() => it?.path),
       onclick: () => { if (it) togglePreview(it); },
       ondblclick: () => { if (it) openPath(it); },
       ondragstart: (/** @type {DragEvent} */ e) => { if (!it) return void e.preventDefault(); const t = it; dragPath = t.path; dragPad = n; e.dataTransfer?.setData('text/plain', t.name); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'; },

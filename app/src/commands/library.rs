@@ -57,18 +57,10 @@ pub fn categories(lib: Lib) -> Value {
     lib.category_counts()
 }
 
-/// Sounds like the file `similar_to`, or matching the words of `query`, or all of them, within
-/// the request's filters.
+/// What a request finds (see `Library::find`).
 #[tauri::command]
 pub async fn search(lib: Lib<'_>, req: SearchQuery) -> Res<Value> {
-    let (vec, exclude, words) = if let Some(p) = req.similar_to.as_deref().filter(|p| !p.is_empty()) {
-        (Some(lib.embedding_of(p).ok_or("That file is not indexed yet")?), Some(p.to_string()), None)
-    } else if let Some(q) = req.query.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
-        (Some(lib.embed_text(q)?), None, Some(q.to_string()))
-    } else {
-        (None, None, None)
-    };
-    lib.search(&req, vec, exclude.as_deref(), words.as_deref())
+    lib.find(&req)
 }
 
 #[tauri::command(async)]
@@ -115,6 +107,19 @@ pub fn reveal(lib: Lib, req: Value) -> Res<Value> {
     let p = s(&req, "path");
     lib.known_path(p)?;
     finder(&["-R", p]);
+    Ok(done())
+}
+
+/// Names the library file a drag starting from the page carries to other apps; no path when
+/// the press ends without a drag.
+#[tauri::command(async)]
+pub fn carry_file(lib: Lib, req: Value) -> Res<Value> {
+    let path = req.get("path").and_then(Value::as_str);
+    if let Some(p) = path {
+        lib.known_path(p)?;
+    }
+    #[cfg(target_os = "macos")]
+    crate::drag_out::carry(path.map(str::to_string));
     Ok(done())
 }
 

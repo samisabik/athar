@@ -20,6 +20,11 @@ static PERFORM: OnceLock<Imp> = OnceLock::new();
 unsafe fn file_paths(info: *mut AnyObject) -> Vec<String> {
     let mut out = vec![];
     unsafe {
+        // A drag that began in this app is the page's own, even when it carries a file.
+        let source: *mut AnyObject = msg_send![info, draggingSource];
+        if !source.is_null() {
+            return out;
+        }
         let pb: *mut AnyObject = msg_send![info, draggingPasteboard];
         if pb.is_null() {
             return out;

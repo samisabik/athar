@@ -10,6 +10,8 @@ mod engine;
 mod events;
 mod export;
 #[cfg(target_os = "macos")]
+mod drag_out;
+#[cfg(target_os = "macos")]
 mod finder_drop;
 mod input;
 mod library;
@@ -50,7 +52,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             lib::status, lib::get_settings, lib::set_settings, lib::folders, lib::add_folder, lib::remove_folder, lib::subfolders, lib::rescan,
             lib::categories, lib::search, lib::sound_map, lib::map_names, lib::tags, lib::catalog, lib::trash, lib::rename,
-            lib::reveal, lib::reveal_folder, lib::reveal_data, lib::backup, lib::restore, lib::pick_folder, lib::pick_file,
+            lib::reveal, lib::carry_file, lib::reveal_folder, lib::reveal_data, lib::backup, lib::restore, lib::pick_folder, lib::pick_file,
             projects::projects, projects::create_project, projects::rename_project, projects::delete_project, projects::project_item,
             projects::project_folder, projects::set_project_order, projects::project_pads, projects::set_project_pads,
             projects::export_project, projects::sp404_card, projects::arrangement,

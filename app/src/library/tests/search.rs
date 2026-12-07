@@ -118,3 +118,36 @@ fn folder_counts_include_the_size_on_disk() {
     let a = l.add("a.wav", 0);
     assert_eq!(l.lib.folder_counts()[0]["bytes"], std::fs::metadata(&a).unwrap().len());
 }
+
+#[test]
+fn sounds_like_a_file_come_closest_first_after_the_file_itself() {
+    let l = lab();
+    let paths: Vec<String> = (0..6).map(|k| l.add(&format!("s{k}.wav"), k)).collect();
+    let rows = l.lib.find(&SearchQuery { similar_to: Some(paths[2].clone()), sort: Some("score".into()), ..Default::default() }).unwrap();
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 6);
+    assert_eq!(rows[0]["path"], paths[2].as_str());
+    let scores: Vec<f64> = rows[1..].iter().map(|r| r["score"].as_f64().unwrap()).collect();
+    assert!(scores.windows(2).all(|w| w[0] >= w[1]), "{scores:?}");
+}
+
+#[test]
+fn sounds_like_a_file_are_the_closest_few_whatever_the_sort() {
+    use crate::library::search::SIMILAR_KEEP;
+    let l = lab();
+    let paths: Vec<String> = (0..SIMILAR_KEEP as u64 + 5).map(|k| l.add(&format!("s{k:02}.wav"), k)).collect();
+    let like = |sort: &str| -> HashSet<String> {
+        let rows = l.lib.find(&SearchQuery { similar_to: Some(paths[0].clone()), sort: Some(sort.into()), limit: Some(500), ..Default::default() }).unwrap();
+        names(rows.as_array().unwrap()).into_iter().collect()
+    };
+    assert_eq!(like("score").len(), SIMILAR_KEEP + 1);
+    assert_eq!(like("name"), like("score"));
+}
+
+#[test]
+fn sounds_like_a_file_that_is_not_indexed_is_an_error() {
+    let l = lab();
+    l.add("s.wav", 0);
+    let err = l.lib.find(&SearchQuery { similar_to: Some(l.path("gone.wav")), ..Default::default() }).unwrap_err();
+    assert_eq!(err, "That file is not indexed yet");
+}

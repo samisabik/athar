@@ -101,7 +101,10 @@ pub fn open(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
     {
         let handle = app.clone();
-        let _ = win.with_webview(move |wv| finder_drop::install(wv.inner(), move |paths| dropped(&handle, paths)));
+        let _ = win.with_webview(move |wv| {
+            finder_drop::install(wv.inner(), move |paths| dropped(&handle, paths));
+            crate::drag_out::install(wv.inner());
+        });
     }
     let handle = app.clone();
     win.on_window_event(move |event| {

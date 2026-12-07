@@ -2,6 +2,7 @@
 //! the catalog (tags, notes, ratings), projects and their pads.
 
 mod arrangement;
+mod asks;
 mod backup;
 mod catalog;
 mod export;

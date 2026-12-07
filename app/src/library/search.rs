@@ -4,6 +4,7 @@ use rayon::prelude::*;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use super::asks::{asks, midi_of, Key, TEMPO_WITHIN};
 use super::paths::{basename, is_inside, nfc};
 use super::store::{Item, dot, sub_of};
 use super::{Library, Res};
@@ -13,7 +14,10 @@ const QUERY_FOUND: f32 = 0.25;
 
 const QUERY_KEEP: f32 = 0.15;
 
-#[derive(serde::Deserialize, Default)]
+/// How many sounds are listed as like a file, after the file itself.
+pub(super) const SIMILAR_KEEP: usize = 50;
+
+#[derive(serde::Deserialize, Default, Clone)]
 pub struct SearchQuery {
     pub query: Option<String>,
     pub similar_to: Option<String>,
@@ -25,6 +29,11 @@ pub struct SearchQuery {
     pub min_rating: Option<i64>,
     pub sort: Option<String>,
     pub limit: Option<i64>,
+    /// The tempo and the key the words of `query` ask for, set by `find`.
+    #[serde(skip)]
+    pub(super) tempo: Option<f64>,
+    #[serde(skip)]
+    pub(super) key: Option<Key>,
 }
 
 impl Library {
@@ -38,7 +47,25 @@ impl Library {
         clap.embed_texts(&[words]).map(|mut v| v.remove(0)).map_err(|e| e.to_string())
     }
 
-    pub fn search(&self, q: &SearchQuery, vec: Option<Vec<f32>>, exclude: Option<&str>, words: Option<&str>) -> Res<Value> {
+    /// What a request finds: the sounds closest to the file `similar_to` after that file, or
+    /// those matching the words of `query`, or all of them, within the request's filters. A
+    /// tempo and a key in the words are filters too, and the rest of the words describe the sound.
+    pub fn find(&self, req: &SearchQuery) -> Res<Value> {
+        if let Some(p) = req.similar_to.as_deref().filter(|p| !p.is_empty()) {
+            let v = self.embedding_of(p).ok_or("That file is not indexed yet")?;
+            return self.search(req, Some(v), Some(p), None);
+        }
+        let asked = asks(req.query.as_deref().unwrap_or(""));
+        let req = SearchQuery { tempo: asked.tempo, key: asked.key, ..req.clone() };
+        match asked.words.as_str() {
+            "" => self.search(&req, None, None, None),
+            words => self.search(&req, Some(self.embed_text(words)?), None, Some(words)),
+        }
+    }
+
+    /// `like` names the file the vector `vec` belongs to: that file is listed first, followed
+    /// by the SIMILAR_KEEP sounds closest to it.
+    pub fn search(&self, q: &SearchQuery, vec: Option<Vec<f32>>, like: Option<&str>, words: Option<&str>) -> Res<Value> {
         let catalog = self.catalog_all();
         let names = self.category_names();
         let members: Option<HashSet<String>> = q.project.map(|pid| self.project_paths(pid));
@@ -108,15 +135,21 @@ impl Library {
                     && members.as_ref().is_none_or(|ms| ms.contains(&m.path))
                     && q.tag.as_ref().is_none_or(|t| t.is_empty() || c.is_some_and(|c| c.tags.contains(t)))
                     && q.min_rating.is_none_or(|r| r == 0 || c.map(|c| c.rating).unwrap_or(0) >= r)
-                    && exclude.is_none_or(|e| m.path != e)
                     && relevant.as_ref().is_none_or(|r| r[i])
+                    && q.tempo.is_none_or(|t| m.tempo.is_some_and(|have| (have - t).abs() <= TEMPO_WITHIN))
+                    && q.key.is_none_or(|k| k.fits(&basename(&m.path), m.pitch_hz))
             })
             .collect();
         let limit = q.limit.unwrap_or(200).max(0) as usize;
         let name_of = |i: usize| basename(&store.items[i].meta.path).to_lowercase();
+        let is_like = |i: usize| like.is_some_and(|p| store.items[i].meta.path == p);
+        if like.is_some() {
+            idx.sort_by(|&a, &b| is_like(b).cmp(&is_like(a)).then(scores[b].total_cmp(&scores[a])));
+            idx.truncate(SIMILAR_KEEP + 1);
+        }
         match sort.as_str() {
             "project" => idx.sort_by_cached_key(|&i| (order.get(&store.items[i].meta.path).copied().unwrap_or(usize::MAX), name_of(i))),
-            "score" if vec.is_some() => idx.sort_by(|&a, &b| scores[b].total_cmp(&scores[a])),
+            "score" if vec.is_some() => idx.sort_by(|&a, &b| is_like(b).cmp(&is_like(a)).then(scores[b].total_cmp(&scores[a]))),
             "rating" => idx.sort_by_cached_key(|&i| std::cmp::Reverse(catalog.get(&store.items[i].meta.path).map(|c| c.rating).unwrap_or(0))),
             "recorded" => idx.sort_by_cached_key(|&i| {
                 let d: String = store.items[i].meta.recorded.as_deref().unwrap_or("").chars().filter(|c| c.is_ascii_digit()).collect();
@@ -194,6 +227,6 @@ impl Library {
 fn note_name(hz: Option<f64>) -> Option<String> {
     const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
     let hz = hz.filter(|h| *h > 0.0)?;
-    let midi = (12.0 * (hz / 440.0).log2() + 69.0).round_ties_even() as i64;
+    let midi = midi_of(hz);
     Some(format!("{}{}", NAMES[midi.rem_euclid(12) as usize], midi.div_euclid(12) - 1))
 }
