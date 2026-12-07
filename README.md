@@ -12,7 +12,9 @@ Everything runs on your Mac. Your sounds stay on your disk and the search works 
 
 Type "deep punchy kick", "rain on a window" or "warm pad" and Athar ranks your whole library by how close each sound is. The search runs on CLAP (Contrastive Language-Audio Pretraining), an AI model trained on sounds paired with their descriptions. It has learned what a "punchy kick" or "rain" sounds like, so it compares your words with the audio itself.
 
-The sound you pick opens in a card above the list, with its outline, tags, a note and a rating. Tags and ratings show in every row, so the kicks you marked last year are easy to spot.
+Add a tempo or a key to the words, as in "drum loop at 120 bpm" or "bass in G", and the list keeps the sounds at that tempo or in that key.
+
+The sound you pick opens in a card above the list, with its outline, tags, a note and a rating. From the card, one button lists the 50 sounds closest to that sound. Tags and ratings show in every row, so the kicks you marked last year are easy to spot.
 
 ![A search for "deep punchy kick" with the best match open in its card](docs/search.png)
 
